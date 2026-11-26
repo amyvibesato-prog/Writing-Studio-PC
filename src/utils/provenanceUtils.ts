@@ -1,0 +1,670 @@
+import {
+  KNOWLEDGE_PERSPECTIVE_LABELS,
+  PROVENANCE_LABELS,
+  RELATION_DIRECTION_LABELS,
+  type ChangelogActor,
+  type ChangelogEntry,
+  type ChapterMeta,
+  type KnowledgePerspective,
+  type ProvenanceStatus,
+  type RelationDirection,
+  type RelationHistoryEntry,
+  type WorldEntity,
+  type WorldFieldValue,
+  type WorldRelation,
+  type WorldSchema,
+} from '../types/models';
+import { createId } from './textMetrics';
+import {
+  formatFieldValueForDisplay,
+  getCategoryLabel,
+  getRelationDisplayLabel,
+  getRelationTypeDef,
+  getSubtypeLabel,
+} from './worldUtils';
+
+export interface ProvenanceVisualStyle {
+  label: string;
+  dotDark: string;
+  dotLight: string;
+  textDark: string;
+  textLight: string;
+}
+
+export const PROVENANCE_STYLES: Record<ProvenanceStatus, ProvenanceVisualStyle> = {
+  USER: {
+    label: PROVENANCE_LABELS.USER,
+    dotDark: '#C9A66B',
+    dotLight: '#9E7C44',
+    textDark: '#C9A66B',
+    textLight: '#8C6F41',
+  },
+  AI_IMPORTED: {
+    label: PROVENANCE_LABELS.AI_IMPORTED,
+    dotDark: '#6B93A6',
+    dotLight: '#497387',
+    textDark: '#82A8BA',
+    textLight: '#3D6578',
+  },
+  SYSTEM: {
+    label: PROVENANCE_LABELS.SYSTEM,
+    dotDark: '#9A8D7A',
+    dotLight: '#7C6E5B',
+    textDark: '#9A8D7A',
+    textLight: '#6F6251',
+  },
+  PENDING: {
+    label: PROVENANCE_LABELS.PENDING,
+    dotDark: '#D49B4B',
+    dotLight: '#AD7726',
+    textDark: '#DDA95F',
+    textLight: '#94631A',
+  },
+  UNVERIFIED: {
+    label: PROVENANCE_LABELS.UNVERIFIED,
+    dotDark: '#C46D5E',
+    dotLight: '#A95244',
+    textDark: '#D17F71',
+    textLight: '#964336',
+  },
+};
+
+export const VALID_PROVENANCE_STATUSES: ProvenanceStatus[] = [
+  'USER',
+  'AI_IMPORTED',
+  'SYSTEM',
+  'PENDING',
+  'UNVERIFIED',
+];
+
+export const ENTITY_CORE_PROVENANCE_FIELDS = [
+  'name',
+  'aliases',
+  'summary',
+  'description',
+  'subtypeCode',
+  'parentId',
+  'raceId',
+  'speciesId',
+  'tags',
+  'knowledgePerspectives',
+] as const;
+
+export type EntityCoreProvenanceField =
+  (typeof ENTITY_CORE_PROVENANCE_FIELDS)[number];
+
+export const ENTITY_FIELD_LABELS: Record<string, string> = {
+  name: 'Назва сутності',
+  categoryCode: 'Категорія',
+  subtypeCode: 'Підтип',
+  parentId: 'Батьківська сутність',
+  raceId: 'Раса / народ',
+  speciesId: 'Вид / порода',
+  summary: 'Короткий опис',
+  description: 'Детальний опис',
+  aliases: 'Альтернативні назви',
+  tags: 'Теги',
+  knowledgePerspectives: 'Перспектива знань',
+};
+
+export const RELATION_FIELD_LABELS: Record<string, string> = {
+  'relation:sourceEntityId': 'Джерело зв’язку',
+  'relation:targetEntityId': 'Ціль зв’язку',
+  'relation:relationTypeCode': 'Тип зв’язку',
+  'relation:direction': 'Напрямок зв’язку',
+  'relation:labelOverride': 'Власний підпис',
+  'relation:description': 'Опис зв’язку',
+  'relation:sourceChapterId': 'Розділ-джерело',
+  'relation:sourceQuote': 'Цитата з тексту',
+  'relation:knowledgePerspectives': 'Перспектива знань',
+  'relation:history': 'Історія етапів зв’язку',
+};
+
+// ============================================================================
+// Author-Protection Guards (Reusable for Stage 5 AI Import)
+// ============================================================================
+
+export const PROTECTED_LOCAL_ASSET_KEYS = [
+  'imageDataUrl',
+  'chapterNotes',
+  'fragmentNotes',
+] as const;
+
+export type ProtectedLocalAssetKey = (typeof PROTECTED_LOCAL_ASSET_KEYS)[number];
+
+export const AUTHOR_PROTECTION_RULES = {
+  /** Automated imports must never delete entities created or owned by the author. */
+  allowAutoDeleteUserEntities: false,
+  /** Automated imports must never delete relations created or owned by the author. */
+  allowAutoDeleteUserRelations: false,
+  /** Local assets and author notes are strictly isolated from automated AI imports. */
+  protectedLocalAssets: PROTECTED_LOCAL_ASSET_KEYS,
+} as const;
+
+export function isValueNonEmpty(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'boolean') return true;
+  if (typeof value === 'object') {
+    return Object.keys(value as Record<string, unknown>).length > 0;
+  }
+  return false;
+}
+
+/**
+ * Returns true if the field is author-owned (`USER`) and currently holds a non-empty value.
+ * Stage 5 AI import must treat such fields as protected and route changes to proposals instead
+ * of overwriting automatically.
+ */
+export function isProtectedAuthorField(
+  value: unknown,
+  provenance?: ProvenanceStatus
+): boolean {
+  return provenance === 'USER' && isValueNonEmpty(value);
+}
+
+/**
+ * Returns false for any non-empty author-owned (`USER`) field so automated imports
+ * can never silently overwrite the author's canon.
+ */
+export function canAutoOverwriteField(
+  currentValue: unknown,
+  currentProvenance?: ProvenanceStatus
+): boolean {
+  return !isProtectedAuthorField(currentValue, currentProvenance);
+}
+
+export function isProtectedLocalAssetKey(key: string): boolean {
+  return (PROTECTED_LOCAL_ASSET_KEYS as readonly string[]).includes(key);
+}
+
+export function canAutoDeleteEntity(entity: WorldEntity): boolean {
+  if (!AUTHOR_PROTECTION_RULES.allowAutoDeleteUserEntities) {
+    const nameProv = getEntityFieldProvenance(entity, 'name');
+    if (nameProv === 'USER') return false;
+    const hasAnyUserCore = ENTITY_CORE_PROVENANCE_FIELDS.some(
+      (field) => getEntityFieldProvenance(entity, field) === 'USER'
+    );
+    if (hasAnyUserCore) return false;
+  }
+  return false;
+}
+
+export function canAutoDeleteRelation(relation: WorldRelation): boolean {
+  if (
+    !AUTHOR_PROTECTION_RULES.allowAutoDeleteUserRelations &&
+    relation.provenance === 'USER'
+  ) {
+    return false;
+  }
+  return false;
+}
+
+// ============================================================================
+// Provenance Accessors
+// ============================================================================
+
+export function getEntityFieldProvenance(
+  entity: WorldEntity,
+  fieldKey: string
+): ProvenanceStatus {
+  if (fieldKey.startsWith('custom:')) {
+    const code = fieldKey.slice('custom:'.length);
+    return entity.customFields?.[code]?.provenance ?? 'USER';
+  }
+  return entity.fieldProvenance?.[fieldKey] ?? 'USER';
+}
+
+export function getEntityCustomFieldProvenance(
+  entity: WorldEntity,
+  fieldCode: string
+): ProvenanceStatus {
+  return entity.customFields?.[fieldCode]?.provenance ?? 'USER';
+}
+
+export function toggleAuthorVerificationStatus(
+  current: ProvenanceStatus
+): ProvenanceStatus {
+  return current === 'UNVERIFIED' ? 'USER' : 'UNVERIFIED';
+}
+
+// ============================================================================
+// Changelog Diff & Rollback Helpers
+// ============================================================================
+
+function normalizeComparable(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeComparable(item));
+  }
+  if (value && typeof value === 'object') {
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      sorted[key] = normalizeComparable((value as Record<string, unknown>)[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+export function areFieldValuesEqual(a: unknown, b: unknown): boolean {
+  return (
+    JSON.stringify(normalizeComparable(a)) ===
+    JSON.stringify(normalizeComparable(b))
+  );
+}
+
+function cloneValue<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    return value;
+  }
+}
+
+const TRACKED_ENTITY_CORE_KEYS = [
+  'name',
+  'categoryCode',
+  'subtypeCode',
+  'parentId',
+  'raceId',
+  'speciesId',
+  'summary',
+  'description',
+  'aliases',
+  'tags',
+  'knowledgePerspectives',
+] as const;
+
+export function diffWorldEntities(
+  prev: WorldEntity,
+  next: WorldEntity,
+  schema: WorldSchema,
+  actor: ChangelogActor = 'USER',
+  timestamp = new Date().toISOString()
+): ChangelogEntry[] {
+  const entries: ChangelogEntry[] = [];
+  const targetLabel = next.name.trim() || prev.name.trim() || 'Без назви';
+
+  for (const key of TRACKED_ENTITY_CORE_KEYS) {
+    const oldVal = prev[key] ?? null;
+    const newVal = next[key] ?? null;
+    if (areFieldValuesEqual(oldVal, newVal)) continue;
+
+    entries.push({
+      id: createId('chg'),
+      projectId: next.projectId,
+      timestamp,
+      targetType: 'entity',
+      targetId: next.id,
+      targetLabel,
+      fieldKey: key,
+      fieldLabel: ENTITY_FIELD_LABELS[key] ?? key,
+      oldValue: cloneValue(oldVal),
+      newValue: cloneValue(newVal),
+      oldProvenance: getEntityFieldProvenance(prev, key),
+      newProvenance: getEntityFieldProvenance(next, key),
+      actor,
+    });
+  }
+
+  const allCustomCodes = new Set<string>([
+    ...Object.keys(prev.customFields ?? {}),
+    ...Object.keys(next.customFields ?? {}),
+  ]);
+
+  for (const code of allCustomCodes) {
+    const prevEntry = prev.customFields?.[code];
+    const nextEntry = next.customFields?.[code];
+    const oldVal = prevEntry?.value ?? null;
+    const newVal = nextEntry?.value ?? null;
+    if (areFieldValuesEqual(oldVal, newVal)) continue;
+
+    const fieldDef = schema.fields.find((f) => f.code === code);
+    entries.push({
+      id: createId('chg'),
+      projectId: next.projectId,
+      timestamp,
+      targetType: 'entity',
+      targetId: next.id,
+      targetLabel,
+      fieldKey: `custom:${code}`,
+      fieldLabel: fieldDef ? fieldDef.label : code,
+      oldValue: cloneValue(oldVal),
+      newValue: cloneValue(newVal),
+      oldProvenance: prevEntry?.provenance ?? 'USER',
+      newProvenance: nextEntry?.provenance ?? 'USER',
+      actor,
+    });
+  }
+
+  return entries;
+}
+
+const TRACKED_RELATION_KEYS = [
+  'sourceEntityId',
+  'targetEntityId',
+  'relationTypeCode',
+  'direction',
+  'labelOverride',
+  'description',
+  'sourceChapterId',
+  'sourceQuote',
+  'knowledgePerspectives',
+  'history',
+] as const;
+
+export function buildRelationTargetLabel(
+  relation: WorldRelation,
+  entities: WorldEntity[],
+  schema: WorldSchema
+): string {
+  const srcName =
+    entities.find((e) => e.id === relation.sourceEntityId)?.name ?? 'Сутність';
+  const tgtName =
+    entities.find((e) => e.id === relation.targetEntityId)?.name ?? 'Сутність';
+  const label = getRelationDisplayLabel(relation, schema);
+  const arrow = relation.direction === 'bidirectional' ? '↔' : '→';
+  return `${srcName} ${arrow} ${tgtName} (${label})`;
+}
+
+export function diffWorldRelations(
+  prev: WorldRelation,
+  next: WorldRelation,
+  entities: WorldEntity[],
+  schema: WorldSchema,
+  actor: ChangelogActor = 'USER',
+  timestamp = new Date().toISOString()
+): ChangelogEntry[] {
+  const entries: ChangelogEntry[] = [];
+  const targetLabel = buildRelationTargetLabel(next, entities, schema);
+
+  for (const key of TRACKED_RELATION_KEYS) {
+    const oldVal = prev[key] ?? null;
+    const newVal = next[key] ?? null;
+    if (areFieldValuesEqual(oldVal, newVal)) continue;
+
+    const fieldKey = `relation:${key}`;
+    entries.push({
+      id: createId('chg'),
+      projectId: next.projectId,
+      timestamp,
+      targetType: 'relation',
+      targetId: next.id,
+      targetLabel,
+      fieldKey,
+      fieldLabel: RELATION_FIELD_LABELS[fieldKey] ?? key,
+      oldValue: cloneValue(oldVal),
+      newValue: cloneValue(newVal),
+      oldProvenance: prev.provenance,
+      newProvenance: next.provenance,
+      actor,
+    });
+  }
+
+  return entries;
+}
+
+export function applyEntityFieldRollback(
+  entity: WorldEntity,
+  entry: ChangelogEntry,
+  now = new Date().toISOString()
+): { updated: WorldEntity; previousValue: unknown; previousProvenance: ProvenanceStatus } {
+  const restoredProvenance: ProvenanceStatus = entry.oldProvenance ?? 'USER';
+
+  if (entry.fieldKey.startsWith('custom:')) {
+    const code = entry.fieldKey.slice('custom:'.length);
+    const previousValue = cloneValue(entity.customFields?.[code]?.value ?? null);
+    const previousProvenance = entity.customFields?.[code]?.provenance ?? 'USER';
+    const nextCustom = { ...(entity.customFields ?? {}) };
+
+    if (entry.oldValue === null || entry.oldValue === undefined) {
+      delete nextCustom[code];
+    } else {
+      nextCustom[code] = {
+        value: cloneValue(entry.oldValue as WorldFieldValue),
+        provenance: restoredProvenance,
+      };
+    }
+
+    const updated: WorldEntity = {
+      ...entity,
+      customFields: Object.keys(nextCustom).length > 0 ? nextCustom : undefined,
+      version: Math.max(1, entity.version) + 1,
+      updatedAt: now,
+    };
+    return { updated, previousValue, previousProvenance };
+  }
+
+  const key = entry.fieldKey;
+  const previousValue = cloneValue(
+    (entity as unknown as Record<string, unknown>)[key] ?? null
+  );
+  const previousProvenance = getEntityFieldProvenance(entity, key);
+  const nextProvenanceMap: Record<string, ProvenanceStatus> = {
+    ...(entity.fieldProvenance ?? {}),
+    [key]: restoredProvenance,
+  };
+
+  const restored = cloneValue(entry.oldValue);
+  const patched: WorldEntity = {
+    ...entity,
+    fieldProvenance: nextProvenanceMap,
+    version: Math.max(1, entity.version) + 1,
+    updatedAt: now,
+  };
+
+  switch (key) {
+    case 'name':
+      patched.name =
+        typeof restored === 'string' && restored.trim()
+          ? restored.trim()
+          : 'Без назви';
+      break;
+    case 'categoryCode':
+      if (typeof restored === 'string' && restored.trim()) {
+        patched.categoryCode = restored.trim();
+      }
+      break;
+    case 'subtypeCode':
+      patched.subtypeCode = typeof restored === 'string' ? restored : null;
+      break;
+    case 'parentId':
+      patched.parentId = typeof restored === 'string' ? restored : null;
+      break;
+    case 'raceId':
+      patched.raceId = typeof restored === 'string' ? restored : null;
+      break;
+    case 'speciesId':
+      patched.speciesId = typeof restored === 'string' ? restored : null;
+      break;
+    case 'summary':
+      patched.summary = typeof restored === 'string' ? restored : '';
+      break;
+    case 'description':
+      patched.description = typeof restored === 'string' ? restored : '';
+      break;
+    case 'aliases':
+      patched.aliases = Array.isArray(restored)
+        ? restored.filter((item): item is string => typeof item === 'string')
+        : [];
+      break;
+    case 'tags':
+      patched.tags = Array.isArray(restored)
+        ? restored.filter((item): item is string => typeof item === 'string')
+        : [];
+      break;
+    case 'knowledgePerspectives':
+      patched.knowledgePerspectives = Array.isArray(restored)
+        ? (restored as KnowledgePerspective[])
+        : ['author'];
+      break;
+    default:
+      break;
+  }
+
+  return { updated: patched, previousValue, previousProvenance };
+}
+
+export function applyRelationFieldRollback(
+  relation: WorldRelation,
+  entry: ChangelogEntry,
+  now = new Date().toISOString()
+): { updated: WorldRelation; previousValue: unknown; previousProvenance: ProvenanceStatus } {
+  const key = entry.fieldKey.startsWith('relation:')
+    ? entry.fieldKey.slice('relation:'.length)
+    : entry.fieldKey;
+  const previousValue = cloneValue(
+    (relation as unknown as Record<string, unknown>)[key] ?? null
+  );
+  const previousProvenance = relation.provenance;
+  const restored = cloneValue(entry.oldValue);
+
+  const patched: WorldRelation = {
+    ...relation,
+    provenance: entry.oldProvenance ?? relation.provenance,
+    version: Math.max(1, relation.version) + 1,
+    updatedAt: now,
+  };
+
+  switch (key) {
+    case 'sourceEntityId':
+      if (typeof restored === 'string' && restored.trim()) {
+        patched.sourceEntityId = restored;
+      }
+      break;
+    case 'targetEntityId':
+      if (typeof restored === 'string' && restored.trim()) {
+        patched.targetEntityId = restored;
+      }
+      break;
+    case 'relationTypeCode':
+      if (typeof restored === 'string' && restored.trim()) {
+        patched.relationTypeCode = restored;
+      }
+      break;
+    case 'direction':
+      if (restored === 'directed' || restored === 'bidirectional') {
+        patched.direction = restored as RelationDirection;
+      }
+      break;
+    case 'labelOverride':
+      patched.labelOverride =
+        typeof restored === 'string' && restored.trim() ? restored : undefined;
+      break;
+    case 'description':
+      patched.description = typeof restored === 'string' ? restored : '';
+      break;
+    case 'sourceChapterId':
+      patched.sourceChapterId = typeof restored === 'string' ? restored : null;
+      break;
+    case 'sourceQuote':
+      patched.sourceQuote =
+        typeof restored === 'string' && restored.trim() ? restored : undefined;
+      break;
+    case 'knowledgePerspectives':
+      patched.knowledgePerspectives = Array.isArray(restored)
+        ? (restored as KnowledgePerspective[])
+        : ['author'];
+      break;
+    case 'history':
+      patched.history = Array.isArray(restored)
+        ? (restored as RelationHistoryEntry[])
+        : [];
+      break;
+    default:
+      break;
+  }
+
+  return { updated: patched, previousValue, previousProvenance };
+}
+
+export interface ChangelogFormatContext {
+  schema: WorldSchema;
+  entities: WorldEntity[];
+  chaptersMeta: ChapterMeta[];
+}
+
+export function formatChangelogValue(
+  fieldKey: string,
+  value: unknown,
+  ctx?: ChangelogFormatContext
+): string {
+  if (value === null || value === undefined) return '— (порожньо)';
+
+  if (typeof value === 'boolean') {
+    return value ? 'Так' : 'Ні';
+  }
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '— (порожньо)';
+  }
+
+  if (typeof value === 'string') {
+    if (!value.trim()) return '— (порожньо)';
+    if (ctx) {
+      if (fieldKey === 'categoryCode') {
+        return getCategoryLabel(value, ctx.schema);
+      }
+      if (fieldKey === 'subtypeCode') {
+        return getSubtypeLabel(value, ctx.schema) ?? value;
+      }
+      if (
+        fieldKey === 'parentId' ||
+        fieldKey === 'relation:sourceEntityId' ||
+        fieldKey === 'relation:targetEntityId'
+      ) {
+        return ctx.entities.find((e) => e.id === value)?.name ?? value;
+      }
+      if (fieldKey === 'raceId') {
+        return ctx.schema.races.find((r) => r.id === value)?.name ?? value;
+      }
+      if (fieldKey === 'speciesId') {
+        return ctx.schema.species.find((s) => s.id === value)?.name ?? value;
+      }
+      if (fieldKey === 'relation:relationTypeCode') {
+        return getRelationTypeDef(value, ctx.schema)?.label ?? value;
+      }
+      if (fieldKey === 'relation:direction') {
+        return (
+          RELATION_DIRECTION_LABELS[value as RelationDirection] ?? value
+        );
+      }
+      if (fieldKey === 'relation:sourceChapterId') {
+        return ctx.chaptersMeta.find((c) => c.id === value)?.title ?? value;
+      }
+    }
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '— (порожньо)';
+    if (
+      fieldKey === 'knowledgePerspectives' ||
+      fieldKey === 'relation:knowledgePerspectives'
+    ) {
+      return value
+        .map(
+          (item) =>
+            KNOWLEDGE_PERSPECTIVE_LABELS[item as KnowledgePerspective] ??
+            String(item)
+        )
+        .join(', ');
+    }
+    if (fieldKey === 'relation:history') {
+      const items = value as RelationHistoryEntry[];
+      return items
+        .map((entry, idx) => `${idx + 1}. ${entry.note}`)
+        .join('\n');
+    }
+    return value.map((item) => String(item)).join(', ');
+  }
+
+  return formatFieldValueForDisplay(value as WorldFieldValue);
+}

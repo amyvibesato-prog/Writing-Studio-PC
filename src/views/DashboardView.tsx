@@ -30,6 +30,9 @@ interface DashboardViewProps {
   structure: ManuscriptStructure;
   chaptersMeta: ChapterMeta[];
   activityEvents: ActivityEvent[];
+  worldEntitiesCount: number;
+  worldCategoriesCount: number;
+  worldRelationsCount: number;
   theme: EditorTheme;
   onToggleTheme: () => void;
   onNavigate: (screen: ActiveScreen) => void;
@@ -43,6 +46,9 @@ export function DashboardView({
   structure,
   chaptersMeta,
   activityEvents,
+  worldEntitiesCount,
+  worldCategoriesCount,
+  worldRelationsCount,
   theme,
   onToggleTheme,
   onNavigate,
@@ -236,9 +242,22 @@ export function DashboardView({
                 Світ
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums leading-relaxed">
-                0 сутностей ·
+                {formatNumberUk(worldEntitiesCount)}{' '}
+                {pluralizeUk(
+                  worldEntitiesCount,
+                  'сутність',
+                  'сутності',
+                  'сутностей'
+                )}{' '}
+                ·
                 <br />
-                11 категорій
+                {worldCategoriesCount}{' '}
+                {pluralizeUk(
+                  worldCategoriesCount,
+                  'категорія',
+                  'категорії',
+                  'категорій'
+                )}
               </p>
             </div>
           </OrnateCard>
@@ -253,7 +272,13 @@ export function DashboardView({
                 Зв&apos;язки
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums leading-relaxed">
-                0 зв&apos;язків
+                {formatNumberUk(worldRelationsCount)}{' '}
+                {pluralizeUk(
+                  worldRelationsCount,
+                  "зв'язок",
+                  "зв'язки",
+                  "зв'язків"
+                )}
               </p>
             </div>
           </OrnateCard>

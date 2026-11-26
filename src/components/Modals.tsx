@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, FileText } from 'lucide-react';
 import { OrnateCard } from './OrnateCard';
+import { CustomSelect } from './CustomSelect';
 import type { Part } from '../types/models';
 import {
   parseMarkdownImport,
@@ -587,21 +588,25 @@ export function MdImportModal({
 
             {!createNewBookMode && (
               <div>
-                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
+                <label
+                  htmlFor="md-import-target-part"
+                  className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
+                >
                   Куди додати імпортовані розділи
                 </label>
-                <select
+                <CustomSelect
+                  id="md-import-target-part"
                   value={targetPartId}
-                  onChange={(e) => setTargetPartId(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--gold-primary)]"
-                >
-                  {parts.map((part) => (
-                    <option key={part.id} value={part.id}>
-                      {part.title}
-                    </option>
-                  ))}
-                  <option value="new">+ Створити нову частину</option>
-                </select>
+                  ariaLabel="Куди додати імпортовані розділи"
+                  options={[
+                    ...parts.map((part) => ({
+                      value: part.id,
+                      label: part.title,
+                    })),
+                    { value: 'new', label: '+ Створити нову частину' },
+                  ]}
+                  onChange={setTargetPartId}
+                />
               </div>
             )}
 

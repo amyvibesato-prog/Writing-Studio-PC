@@ -173,6 +173,162 @@ export function AlertTriangleIcon({ className = 'w-5 h-5' }: IconProps) {
   );
 }
 
+// ============================================================================
+// World Encyclopedia Category Icons (11 Engraved Antique-Gold Line Icons)
+// ============================================================================
+
+export function LoreScrollIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M7 4.5H17.5C18.9 4.5 20 5.6 20 7C20 8.4 18.9 9.5 17.5 9.5H16V17.5C16 18.9 14.9 20 13.5 20H6.5C5.1 20 4 18.9 4 17.5C4 16.1 5.1 15 6.5 15H8V7C8 5.6 6.9 4.5 5.5 4.5C4.4 4.5 3.5 5.4 3.5 6.5V8H8" />
+      <path d="M10.5 9.5H13.8" strokeOpacity="0.75" />
+      <path d="M10.5 12.8H13.8" strokeOpacity="0.75" />
+    </svg>
+  );
+}
+
+export function CharacterBustIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="12" cy="8" r="3.6" />
+      <path d="M5 19.5C5.4 15.8 8.3 13.6 12 13.6C15.7 13.6 18.6 15.8 19 19.5" />
+      <path d="M9.5 14.2L12 16.5L14.5 14.2" strokeOpacity="0.7" />
+    </svg>
+  );
+}
+
+export function LocationCompassIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="8.2" />
+      <polygon points="15.4,8.6 13.4,13.4 8.6,15.4 10.6,10.6" />
+      <circle cx="12" cy="12" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function ItemRelicIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M18.8 4.5L15 5.2L7.5 12.7L11.3 16.5L18.8 9L19.5 5.2Z" />
+      <path d="M6.2 11.4L12.6 17.8" />
+      <path d="M7.6 16.4L4.5 19.5" />
+      <circle cx="4.3" cy="19.7" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function OrganizationCrestIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M12 3.5L19 6.2V11.8C19 16.2 16 19.4 12 20.8C8 19.4 5 16.2 5 11.8V6.2L12 3.5Z" />
+      <path d="M12 7.5V16.5" strokeOpacity="0.7" />
+      <path d="M8.5 11H15.5" strokeOpacity="0.7" />
+    </svg>
+  );
+}
+
+export function EventHourglassIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M6.5 4H17.5" />
+      <path d="M6.5 20H17.5" />
+      <path d="M8 4V6.5C8 8.8 10 10.6 12 12C10 13.4 8 15.2 8 17.5V20" />
+      <path d="M16 4V6.5C16 8.8 14 10.6 12 12C14 13.4 16 15.2 16 17.5V20" />
+      <path d="M10.2 17.8H13.8" strokeOpacity="0.75" />
+    </svg>
+  );
+}
+
+export function CreatureFangIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M4.5 14.5C4.5 9.2 8.2 5.5 13 5.5C16.2 5.5 18.8 7.1 20 9.6L16.5 11.2L19 14.2C17.2 17.2 14.4 18.8 10.8 18.8C7.2 18.8 4.5 17 4.5 14.5Z" />
+      <path d="M8.5 5.8L7 3.5" />
+      <path d="M12.2 5.4L11.5 3.2" />
+      <circle cx="13.8" cy="10.2" r="0.9" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function MagicArcaneIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M12 3.2L14.2 9.8L20.8 12L14.2 14.2L12 20.8L9.8 14.2L3.2 12L9.8 9.8L12 3.2Z" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+      <path d="M5.5 5.5L7.2 7.2M18.5 5.5L16.8 7.2M5.5 18.5L7.2 16.8M18.5 18.5L16.8 16.8" strokeOpacity="0.6" />
+    </svg>
+  );
+}
+
+export function ReligionSunIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="12" cy="10.5" r="3.6" />
+      <path d="M12 3.5V5M12 16V20.5M9 18.2H15" />
+      <path d="M5.2 10.5H6.8M17.2 10.5H18.8M7.2 5.8L8.3 6.9M16.8 5.8L15.7 6.9" strokeOpacity="0.8" />
+    </svg>
+  );
+}
+
+export function PlotThemeIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M4.5 6.5C7 6.5 8.5 9.5 12 9.5C15.5 9.5 17 6.5 19.5 6.5" />
+      <path d="M4.5 12C7.5 12 9 14.5 12 14.5C15 14.5 16.5 12 19.5 12" />
+      <path d="M4.5 17.5C7.2 17.5 9.2 15.8 12 15.8C14.8 15.8 16.8 17.5 19.5 17.5" strokeOpacity="0.7" />
+      <circle cx="12" cy="9.5" r="1.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function WorldConceptIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="9" cy="10" r="4.2" />
+      <path d="M12.2 12.8L19.5 20" />
+      <path d="M16.5 17L19 14.5" />
+      <path d="M14.5 15L16.5 13" />
+      <circle cx="9" cy="10" r="1.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function WorldCategoryIcon({
+  code,
+  className = 'w-4 h-4',
+}: {
+  code: string;
+  className?: string;
+}) {
+  switch (code) {
+    case 'LORE':
+      return <LoreScrollIcon className={className} />;
+    case 'CHARACTER':
+      return <CharacterBustIcon className={className} />;
+    case 'LOCATION':
+      return <LocationCompassIcon className={className} />;
+    case 'ITEM':
+      return <ItemRelicIcon className={className} />;
+    case 'ORGANIZATION':
+      return <OrganizationCrestIcon className={className} />;
+    case 'EVENT':
+      return <EventHourglassIcon className={className} />;
+    case 'CREATURE':
+      return <CreatureFangIcon className={className} />;
+    case 'MAGIC':
+      return <MagicArcaneIcon className={className} />;
+    case 'RELIGION':
+      return <ReligionSunIcon className={className} />;
+    case 'PLOT_THEME':
+      return <PlotThemeIcon className={className} />;
+    case 'WORLD_CONCEPT':
+      return <WorldConceptIcon className={className} />;
+    default:
+      return <ArmillaryGlobeIcon className={className} />;
+  }
+}
+
 export function OrnamentalDivider({ className = '' }: { className?: string }) {
   return (
     <div

@@ -1,19 +1,27 @@
 import {
+  createDefaultWorldSchema,
   DEFAULT_EDITOR_SETTINGS,
   type ActivityEvent,
   type BookProject,
+  type ChangelogEntry,
   type ChapterContent,
   type ChapterMeta,
   type ChapterNote,
   type EditorSettings,
+  type FragmentNote,
   type ManuscriptStructure,
   type ProjectSnapshot,
+  type WorldEntity,
+  type WorldRelation,
+  type WorldSchema,
 } from '../types/models';
 import { createId } from '../utils/textMetrics';
+import { normalizeWorldSchema } from '../utils/worldUtils';
+import { normalizeEditorSettings } from '../utils/hotkeyUtils';
 import type { StorageAdapter } from './StorageAdapter';
 
 const DB_NAME = 'writing-studio-pc-db';
-const DB_VERSION = 1;
+const DB_VERSION = 4;
 
 const STORES = {
   projects: 'projects',
@@ -21,6 +29,11 @@ const STORES = {
   chaptersMeta: 'chaptersMeta',
   chaptersContent: 'chaptersContent',
   chapterNotes: 'chapterNotes',
+  worldSchemas: 'worldSchemas',
+  worldEntities: 'worldEntities',
+  worldRelations: 'worldRelations',
+  changelog: 'changelog',
+  fragmentNotes: 'fragmentNotes',
   activityEvents: 'activityEvents',
   appState: 'appState',
 } as const;
@@ -45,6 +58,23 @@ interface StoredChapterContent {
 interface StoredChapterNote extends ChapterNote {
   compositeId: string;
   projectId: string;
+}
+
+interface StoredWorldSchema {
+  projectId: string;
+  schema: WorldSchema;
+}
+
+interface StoredWorldEntity extends WorldEntity {
+  compositeId: string;
+}
+
+interface StoredWorldRelation extends WorldRelation {
+  compositeId: string;
+}
+
+interface StoredFragmentNote extends FragmentNote {
+  compositeId: string;
 }
 
 interface StoredAppState {
@@ -112,6 +142,33 @@ export class IndexedDBAdapter implements StorageAdapter {
           });
           store.createIndex('by_project', 'projectId', { unique: false });
         }
+        if (!db.objectStoreNames.contains(STORES.worldSchemas)) {
+          db.createObjectStore(STORES.worldSchemas, { keyPath: 'projectId' });
+        }
+        if (!db.objectStoreNames.contains(STORES.worldEntities)) {
+          const store = db.createObjectStore(STORES.worldEntities, {
+            keyPath: 'compositeId',
+          });
+          store.createIndex('by_project', 'projectId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORES.worldRelations)) {
+          const store = db.createObjectStore(STORES.worldRelations, {
+            keyPath: 'compositeId',
+          });
+          store.createIndex('by_project', 'projectId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORES.changelog)) {
+          const store = db.createObjectStore(STORES.changelog, {
+            keyPath: 'id',
+          });
+          store.createIndex('by_project', 'projectId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORES.fragmentNotes)) {
+          const store = db.createObjectStore(STORES.fragmentNotes, {
+            keyPath: 'compositeId',
+          });
+          store.createIndex('by_project', 'projectId', { unique: false });
+        }
         if (!db.objectStoreNames.contains(STORES.activityEvents)) {
           const store = db.createObjectStore(STORES.activityEvents, {
             keyPath: 'id',
@@ -172,6 +229,11 @@ export class IndexedDBAdapter implements StorageAdapter {
         STORES.chaptersMeta,
         STORES.chaptersContent,
         STORES.chapterNotes,
+        STORES.worldSchemas,
+        STORES.worldEntities,
+        STORES.worldRelations,
+        STORES.changelog,
+        STORES.fragmentNotes,
         STORES.activityEvents,
       ],
       'readwrite'
@@ -179,11 +241,16 @@ export class IndexedDBAdapter implements StorageAdapter {
 
     tx.objectStore(STORES.projects).delete(projectId);
     tx.objectStore(STORES.structures).delete(projectId);
+    tx.objectStore(STORES.worldSchemas).delete(projectId);
 
     const indexedStores = [
       STORES.chaptersMeta,
       STORES.chaptersContent,
       STORES.chapterNotes,
+      STORES.worldEntities,
+      STORES.worldRelations,
+      STORES.changelog,
+      STORES.fragmentNotes,
       STORES.activityEvents,
     ] as const;
 
@@ -346,6 +413,249 @@ export class IndexedDBAdapter implements StorageAdapter {
     await txDone(tx);
   }
 
+  async getWorldSchema(projectId: string): Promise<WorldSchema> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldSchemas, 'readonly');
+    const record = await requestToPromise<StoredWorldSchema | undefined>(
+      tx.objectStore(STORES.worldSchemas).get(projectId)
+    );
+    return normalizeWorldSchema(record?.schema);
+  }
+
+  async saveWorldSchema(projectId: string, schema: WorldSchema): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldSchemas, 'readwrite');
+    const record: StoredWorldSchema = { projectId, schema };
+    tx.objectStore(STORES.worldSchemas).put(record);
+    await txDone(tx);
+  }
+
+  async listWorldEntities(projectId: string): Promise<WorldEntity[]> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldEntities, 'readonly');
+    const index = tx.objectStore(STORES.worldEntities).index('by_project');
+    const records = await requestToPromise<StoredWorldEntity[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    return records.map(({ compositeId: _c, ...entity }) => entity);
+  }
+
+  async saveWorldEntity(projectId: string, entity: WorldEntity): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldEntities, 'readwrite');
+    const record: StoredWorldEntity = {
+      ...entity,
+      projectId,
+      compositeId: compositeKey(projectId, entity.id),
+    };
+    tx.objectStore(STORES.worldEntities).put(record);
+    await txDone(tx);
+  }
+
+  async saveAllWorldEntities(
+    projectId: string,
+    entities: WorldEntity[]
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldEntities, 'readwrite');
+    const store = tx.objectStore(STORES.worldEntities);
+    for (const entity of entities) {
+      const record: StoredWorldEntity = {
+        ...entity,
+        projectId,
+        compositeId: compositeKey(projectId, entity.id),
+      };
+      store.put(record);
+    }
+    await txDone(tx);
+  }
+
+  async deleteWorldEntity(projectId: string, entityId: string): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldEntities, 'readwrite');
+    tx.objectStore(STORES.worldEntities).delete(compositeKey(projectId, entityId));
+    await txDone(tx);
+  }
+
+  async listWorldRelations(projectId: string): Promise<WorldRelation[]> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldRelations, 'readonly');
+    const index = tx.objectStore(STORES.worldRelations).index('by_project');
+    const records = await requestToPromise<StoredWorldRelation[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    return records
+      .map(({ compositeId: _c, ...relation }) => relation)
+      .sort(
+        (a, b) =>
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+      );
+  }
+
+  async saveWorldRelation(
+    projectId: string,
+    relation: WorldRelation
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldRelations, 'readwrite');
+    const record: StoredWorldRelation = {
+      ...relation,
+      projectId,
+      compositeId: compositeKey(projectId, relation.id),
+    };
+    tx.objectStore(STORES.worldRelations).put(record);
+    await txDone(tx);
+  }
+
+  async saveAllWorldRelations(
+    projectId: string,
+    relations: WorldRelation[]
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldRelations, 'readwrite');
+    const store = tx.objectStore(STORES.worldRelations);
+    for (const relation of relations) {
+      const record: StoredWorldRelation = {
+        ...relation,
+        projectId,
+        compositeId: compositeKey(projectId, relation.id),
+      };
+      store.put(record);
+    }
+    await txDone(tx);
+  }
+
+  async deleteWorldRelation(
+    projectId: string,
+    relationId: string
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.worldRelations, 'readwrite');
+    tx.objectStore(STORES.worldRelations).delete(
+      compositeKey(projectId, relationId)
+    );
+    await txDone(tx);
+  }
+
+  async listChangelog(projectId: string): Promise<ChangelogEntry[]> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.changelog, 'readonly');
+    const index = tx.objectStore(STORES.changelog).index('by_project');
+    const records = await requestToPromise<ChangelogEntry[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    return records.sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }
+
+  async appendChangelogEntries(
+    projectId: string,
+    entries: ChangelogEntry[]
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.changelog, 'readwrite');
+    const store = tx.objectStore(STORES.changelog);
+    for (const entry of entries) {
+      store.put({ ...entry, projectId });
+    }
+    await txDone(tx);
+  }
+
+  async saveAllChangelog(
+    projectId: string,
+    entries: ChangelogEntry[]
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.changelog, 'readwrite');
+    const store = tx.objectStore(STORES.changelog);
+    const index = store.index('by_project');
+    const keys = await requestToPromise<IDBValidKey[]>(
+      index.getAllKeys(IDBKeyRange.only(projectId))
+    );
+    for (const key of keys) {
+      store.delete(key);
+    }
+    for (const entry of entries) {
+      store.put({ ...entry, projectId });
+    }
+    await txDone(tx);
+  }
+
+  async listFragmentNotes(projectId: string): Promise<FragmentNote[]> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.fragmentNotes, 'readonly');
+    const index = tx.objectStore(STORES.fragmentNotes).index('by_project');
+    const records = await requestToPromise<StoredFragmentNote[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    return records
+      .map(({ compositeId: _c, ...note }) => note)
+      .sort(
+        (a, b) =>
+          a.startOffset - b.startOffset ||
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      );
+  }
+
+  async saveFragmentNote(projectId: string, note: FragmentNote): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.fragmentNotes, 'readwrite');
+    const record: StoredFragmentNote = {
+      ...note,
+      projectId,
+      compositeId: compositeKey(projectId, note.id),
+    };
+    tx.objectStore(STORES.fragmentNotes).put(record);
+    await txDone(tx);
+  }
+
+  async saveAllFragmentNotes(
+    projectId: string,
+    notes: FragmentNote[]
+  ): Promise<void> {
+    if (notes.length === 0) return;
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.fragmentNotes, 'readwrite');
+    const store = tx.objectStore(STORES.fragmentNotes);
+    for (const note of notes) {
+      const record: StoredFragmentNote = {
+        ...note,
+        projectId,
+        compositeId: compositeKey(projectId, note.id),
+      };
+      store.put(record);
+    }
+    await txDone(tx);
+  }
+
+  async deleteFragmentNote(projectId: string, noteId: string): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.fragmentNotes, 'readwrite');
+    tx.objectStore(STORES.fragmentNotes).delete(compositeKey(projectId, noteId));
+    await txDone(tx);
+  }
+
+  async deleteFragmentNotesForChapter(
+    projectId: string,
+    chapterId: string
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.fragmentNotes, 'readwrite');
+    const store = tx.objectStore(STORES.fragmentNotes);
+    const index = store.index('by_project');
+    const records = await requestToPromise<StoredFragmentNote[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    for (const rec of records) {
+      if (rec.chapterId === chapterId) {
+        store.delete(rec.compositeId);
+      }
+    }
+    await txDone(tx);
+  }
+
   async getActivityEvents(projectId: string): Promise<ActivityEvent[]> {
     const db = await this.ensureDb();
     const tx = db.transaction(STORES.activityEvents, 'readonly');
@@ -374,13 +684,7 @@ export class IndexedDBAdapter implements StorageAdapter {
     const record = await requestToPromise<StoredAppState | undefined>(
       tx.objectStore(STORES.appState).get('editor_settings')
     );
-    if (record && typeof record.value === 'object' && record.value !== null) {
-      return {
-        ...DEFAULT_EDITOR_SETTINGS,
-        ...(record.value as Partial<EditorSettings>),
-      };
-    }
-    return { ...DEFAULT_EDITOR_SETTINGS };
+    return normalizeEditorSettings(record?.value);
   }
 
   async saveSettings(settings: EditorSettings): Promise<void> {
@@ -417,13 +721,27 @@ export class IndexedDBAdapter implements StorageAdapter {
     if (!project) {
       throw new Error('Проєкт не знайдено для експорту.');
     }
-    const [structure, chaptersMeta, chapterNotes, activityEvents] =
-      await Promise.all([
-        this.getStructure(projectId),
-        this.listChaptersMeta(projectId),
-        this.getChapterNotes(projectId),
-        this.getActivityEvents(projectId),
-      ]);
+    const [
+      structure,
+      chaptersMeta,
+      chapterNotes,
+      activityEvents,
+      worldSchema,
+      worldEntities,
+      worldRelations,
+      changelog,
+      fragmentNotes,
+    ] = await Promise.all([
+      this.getStructure(projectId),
+      this.listChaptersMeta(projectId),
+      this.getChapterNotes(projectId),
+      this.getActivityEvents(projectId),
+      this.getWorldSchema(projectId),
+      this.listWorldEntities(projectId),
+      this.listWorldRelations(projectId),
+      this.listChangelog(projectId),
+      this.listFragmentNotes(projectId),
+    ]);
 
     const chaptersContent: Record<string, string> = {};
     for (const ch of chaptersMeta) {
@@ -441,6 +759,11 @@ export class IndexedDBAdapter implements StorageAdapter {
       chaptersContent,
       chapterNotes,
       activityEvents,
+      worldSchema,
+      worldEntities,
+      worldRelations,
+      changelog,
+      fragmentNotes,
     };
   }
 
@@ -466,6 +789,48 @@ export class IndexedDBAdapter implements StorageAdapter {
 
     for (const note of Object.values(snapshot.chapterNotes)) {
       await this.saveChapterNote(importedProject.id, note);
+    }
+
+    await this.saveWorldSchema(
+      importedProject.id,
+      normalizeWorldSchema(snapshot.worldSchema ?? createDefaultWorldSchema())
+    );
+    if (snapshot.worldEntities && snapshot.worldEntities.length > 0) {
+      await this.saveAllWorldEntities(
+        importedProject.id,
+        snapshot.worldEntities.map((entity) => ({
+          ...entity,
+          projectId: importedProject.id,
+        }))
+      );
+    }
+    if (snapshot.worldRelations && snapshot.worldRelations.length > 0) {
+      await this.saveAllWorldRelations(
+        importedProject.id,
+        snapshot.worldRelations.map((relation) => ({
+          ...relation,
+          projectId: importedProject.id,
+        }))
+      );
+    }
+    if (snapshot.changelog && snapshot.changelog.length > 0) {
+      await this.saveAllChangelog(
+        importedProject.id,
+        snapshot.changelog.map((entry) => ({
+          ...entry,
+          id: existing ? createId('chg') : entry.id,
+          projectId: importedProject.id,
+        }))
+      );
+    }
+    if (snapshot.fragmentNotes && snapshot.fragmentNotes.length > 0) {
+      await this.saveAllFragmentNotes(
+        importedProject.id,
+        snapshot.fragmentNotes.map((note) => ({
+          ...note,
+          projectId: importedProject.id,
+        }))
+      );
     }
 
     for (const ev of snapshot.activityEvents) {

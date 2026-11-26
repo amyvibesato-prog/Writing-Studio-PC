@@ -1,13 +1,18 @@
 import type {
   ActivityEvent,
   BookProject,
+  ChangelogEntry,
   ChapterContent,
   ChapterMeta,
   ChapterNote,
   EditorSettings,
+  FragmentNote,
   ManuscriptStructure,
   ProjectSnapshot,
   StorageMode,
+  WorldEntity,
+  WorldRelation,
+  WorldSchema,
 } from '../types/models';
 
 export interface StorageAdapter {
@@ -41,6 +46,41 @@ export interface StorageAdapter {
   getChapterNotes(projectId: string): Promise<Record<string, ChapterNote>>;
   saveChapterNote(projectId: string, note: ChapterNote): Promise<void>;
   deleteChapterNote(projectId: string, chapterId: string): Promise<void>;
+
+  getWorldSchema(projectId: string): Promise<WorldSchema>;
+  saveWorldSchema(projectId: string, schema: WorldSchema): Promise<void>;
+
+  listWorldEntities(projectId: string): Promise<WorldEntity[]>;
+  saveWorldEntity(projectId: string, entity: WorldEntity): Promise<void>;
+  saveAllWorldEntities(projectId: string, entities: WorldEntity[]): Promise<void>;
+  deleteWorldEntity(projectId: string, entityId: string): Promise<void>;
+
+  listWorldRelations(projectId: string): Promise<WorldRelation[]>;
+  saveWorldRelation(projectId: string, relation: WorldRelation): Promise<void>;
+  saveAllWorldRelations(
+    projectId: string,
+    relations: WorldRelation[]
+  ): Promise<void>;
+  deleteWorldRelation(projectId: string, relationId: string): Promise<void>;
+
+  listChangelog(projectId: string): Promise<ChangelogEntry[]>;
+  appendChangelogEntries(
+    projectId: string,
+    entries: ChangelogEntry[]
+  ): Promise<void>;
+  saveAllChangelog(
+    projectId: string,
+    entries: ChangelogEntry[]
+  ): Promise<void>;
+
+  listFragmentNotes(projectId: string): Promise<FragmentNote[]>;
+  saveFragmentNote(projectId: string, note: FragmentNote): Promise<void>;
+  saveAllFragmentNotes(projectId: string, notes: FragmentNote[]): Promise<void>;
+  deleteFragmentNote(projectId: string, noteId: string): Promise<void>;
+  deleteFragmentNotesForChapter(
+    projectId: string,
+    chapterId: string
+  ): Promise<void>;
 
   getActivityEvents(projectId: string): Promise<ActivityEvent[]>;
   addActivityEvent(projectId: string, event: ActivityEvent): Promise<void>;

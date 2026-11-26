@@ -1,0 +1,377 @@
+import React, { useEffect, useRef } from 'react';
+import { RotateCcw, Type, X } from 'lucide-react';
+import type { EditorFontFamily, EditorSettings } from '../types/models';
+import { OrnateCard } from './OrnateCard';
+import { formatHotkeyLabel } from '../utils/hotkeyUtils';
+
+export type QuickSymbolAction =
+  | 'guillemets'
+  | 'quotes'
+  | 'emdash'
+  | 'ellipsis'
+  | 'scenebreak';
+
+interface TypographyMenuProps {
+  open: boolean;
+  focusMode: boolean;
+  hasActiveChapter: boolean;
+  hasSelection: boolean;
+  settings: EditorSettings;
+  hotkeyCombo: string;
+  toggleButtonRef?: React.RefObject<HTMLButtonElement | null>;
+  onInsertSymbol: (action: QuickSymbolAction) => void;
+  onUpdateSettings: (partial: Partial<EditorSettings>) => void;
+  onClose: () => void;
+}
+
+const FONT_OPTIONS: {
+  id: EditorFontFamily;
+  label: string;
+  title: string;
+  sampleClass: string;
+}[] = [
+  {
+    id: 'serif',
+    label: 'Serif',
+    title: 'Антиква (Serif)',
+    sampleClass: 'font-editorial',
+  },
+  {
+    id: 'sans',
+    label: 'Sans',
+    title: 'Гротеск (Sans)',
+    sampleClass: 'font-ui',
+  },
+  {
+    id: 'mono',
+    label: 'Mono',
+    title: 'Моноширинний (Mono)',
+    sampleClass: 'font-code',
+  },
+];
+
+const QUICK_SYMBOLS: {
+  id: QuickSymbolAction;
+  glyph: string;
+  label: string;
+  title: string;
+}[] = [
+  {
+    id: 'guillemets',
+    glyph: '« »',
+    label: 'Ялинки',
+    title: 'Лапки-ялинки «…» (обгортає виділення або вставляє)',
+  },
+  {
+    id: 'quotes',
+    glyph: '„ “',
+    label: 'Лапки',
+    title: 'Лапки „…“ (обгортає виділення або вставляє)',
+  },
+  {
+    id: 'emdash',
+    glyph: '—',
+    label: 'Тире',
+    title: 'Довге тире (—)',
+  },
+  {
+    id: 'ellipsis',
+    glyph: '…',
+    label: 'Три крапки',
+    title: 'Три крапки (…)',
+  },
+  {
+    id: 'scenebreak',
+    glyph: '* * *',
+    label: 'Сцена',
+    title: 'Роздільник сцени (* * *)',
+  },
+];
+
+export function TypographyMenu({
+  open,
+  focusMode,
+  hasActiveChapter,
+  hasSelection,
+  settings,
+  hotkeyCombo,
+  toggleButtonRef,
+  onInsertSymbol,
+  onUpdateSettings,
+  onClose,
+}: TypographyMenuProps) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  // Close when clicking outside the popover or its top-bar toggle button
+  useEffect(() => {
+    if (!open) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        popoverRef.current?.contains(target) ||
+        toggleButtonRef?.current?.contains(target)
+      ) {
+        return;
+      }
+      onClose();
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    return () => document.removeEventListener('mousedown', handleMouseDown);
+  }, [open, onClose, toggleButtonRef]);
+
+  if (!open) return null;
+
+  const scale = settings.scale ?? 100;
+
+  return (
+    <div
+      ref={popoverRef}
+      role="dialog"
+      aria-label="Меню типографіки та швидких символів"
+      className={`absolute right-5 z-30 w-[348px] sm:w-[372px] max-w-[calc(100vw-2rem)] ${
+        focusMode ? 'top-14' : 'top-3'
+      }`}
+    >
+      <OrnateCard
+        className="shadow-[0_18px_42px_rgba(0,0,0,0.45)]"
+        contentClassName="p-4 space-y-4 bg-[var(--bg-surface)]"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--gold-divider)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Type className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
+            <h2 className="font-display text-lg font-semibold text-[var(--text-primary)] truncate">
+              Типографіка та символи
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[10px] font-code text-[var(--text-muted)] whitespace-nowrap">
+              {formatHotkeyLabel(hotkeyCombo)}
+            </span>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onClose}
+              title="Закрити (Esc)"
+              aria-label="Закрити меню типографіки"
+              className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Section A: Quick Symbols */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
+              Швидкі символи
+            </span>
+            {hasActiveChapter && hasSelection && (
+              <span className="text-[10px] text-[var(--text-muted)]">
+                Виділення збережено
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-5 gap-1.5">
+            {QUICK_SYMBOLS.map((sym) => (
+              <button
+                key={sym.id}
+                type="button"
+                disabled={!hasActiveChapter}
+                onMouseDown={(e) => {
+                  // Prevent stealing focus or clearing textarea selection
+                  e.preventDefault();
+                }}
+                onClick={() => onInsertSymbol(sym.id)}
+                title={sym.title}
+                className="flex flex-col items-center justify-center gap-0.5 px-1.5 py-2 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-active)] text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <span className="font-editorial text-sm font-semibold leading-none text-[var(--gold-bright)] whitespace-nowrap">
+                  {sym.glyph}
+                </span>
+                <span className="text-[10px] text-[var(--text-muted)] leading-tight truncate max-w-full">
+                  {sym.label}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {!hasActiveChapter && (
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Відкрийте розділ, щоб вставляти символи в текст.
+            </p>
+          )}
+        </div>
+
+        {/* Section B: Live Typography & Scale Controls */}
+        <div className="pt-3 border-t border-[var(--gold-divider)]/70 space-y-3">
+          <span className="block text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
+            Типографіка та масштаб
+          </span>
+
+          {/* Font Family Segmented Selector */}
+          <div className="space-y-1.5">
+            <div className="text-xs text-[var(--text-muted)]">Шрифт</div>
+            <div
+              role="group"
+              aria-label="Шрифт редактора"
+              className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)]"
+            >
+              {FONT_OPTIONS.map((opt) => {
+                const active = settings.fontFamily === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.title}
+                    aria-pressed={active}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onUpdateSettings({ fontFamily: opt.id })}
+                    className={`py-1.5 px-2 rounded-md text-xs transition-colors ${opt.sampleClass} ${
+                      active
+                        ? 'bg-[var(--bg-active)] text-[var(--gold-bright)] font-medium shadow-[inset_0_0_0_1px_var(--gold-border-soft)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Font Size */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <label
+                htmlFor="typo-font-size"
+                className="text-[var(--text-muted)]"
+              >
+                Кегль
+              </label>
+              <span className="text-[var(--text-primary)] font-medium tabular-nums">
+                {settings.fontSize} px
+              </span>
+            </div>
+            <input
+              id="typo-font-size"
+              type="range"
+              min={14}
+              max={24}
+              step={1}
+              value={settings.fontSize}
+              onChange={(e) =>
+                onUpdateSettings({ fontSize: Number(e.target.value) })
+              }
+              className="w-full accent-[var(--gold-primary)] cursor-pointer"
+            />
+          </div>
+
+          {/* Line Height */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <label
+                htmlFor="typo-line-height"
+                className="text-[var(--text-muted)]"
+              >
+                Міжрядковий інтервал
+              </label>
+              <span className="text-[var(--text-primary)] font-medium tabular-nums">
+                {settings.lineHeight.toFixed(2)}
+              </span>
+            </div>
+            <input
+              id="typo-line-height"
+              type="range"
+              min={1.4}
+              max={2.0}
+              step={0.04}
+              value={settings.lineHeight}
+              onChange={(e) =>
+                onUpdateSettings({ lineHeight: Number(e.target.value) })
+              }
+              className="w-full accent-[var(--gold-primary)] cursor-pointer"
+            />
+          </div>
+
+          {/* Zoom Scale */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <label
+                htmlFor="typo-scale"
+                className="text-[var(--text-muted)]"
+              >
+                Масштаб
+              </label>
+              <div className="flex items-center gap-1.5">
+                {scale !== 100 && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onUpdateSettings({ scale: 100 })}
+                    title="Скинути масштаб на 100%"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-[10px] text-[var(--gold-primary)] transition-colors"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>100%</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onUpdateSettings({ scale: 100 })}
+                  title="Натисніть, щоб скинути до 100%"
+                  className="text-[var(--text-primary)] font-medium tabular-nums hover:text-[var(--gold-primary)] transition-colors"
+                >
+                  {scale}%
+                </button>
+              </div>
+            </div>
+            <input
+              id="typo-scale"
+              type="range"
+              min={85}
+              max={130}
+              step={5}
+              value={scale}
+              onChange={(e) =>
+                onUpdateSettings({ scale: Number(e.target.value) })
+              }
+              className="w-full accent-[var(--gold-primary)] cursor-pointer"
+            />
+          </div>
+
+          {/* Max Text Width */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <label
+                htmlFor="typo-max-width"
+                className="text-[var(--text-muted)]"
+              >
+                Ширина тексту
+              </label>
+              <span className="text-[var(--text-primary)] font-medium tabular-nums">
+                {settings.maxWidth} px
+              </span>
+            </div>
+            <input
+              id="typo-max-width"
+              type="range"
+              min={640}
+              max={920}
+              step={20}
+              value={settings.maxWidth}
+              onChange={(e) =>
+                onUpdateSettings({ maxWidth: Number(e.target.value) })
+              }
+              className="w-full accent-[var(--gold-primary)] cursor-pointer"
+            />
+          </div>
+        </div>
+      </OrnateCard>
+    </div>
+  );
+}

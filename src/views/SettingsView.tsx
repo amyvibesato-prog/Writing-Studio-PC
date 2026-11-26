@@ -1,22 +1,41 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   FolderOpen,
   HardDrive,
+  History,
+  Keyboard,
   Moon,
+  RotateCcw,
   Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
-import type {
-  BookProject,
-  EditorFontFamily,
-  EditorSettings,
-  StorageMode,
+import {
+  DEFAULT_EDITOR_HOTKEYS,
+  HOTKEY_ACTION_LABELS,
+  HOTKEY_ACTION_ORDER,
+  type BookProject,
+  type ChangelogEntry,
+  type ChapterMeta,
+  type EditorFontFamily,
+  type EditorHotkeyAction,
+  type EditorSettings,
+  type StorageMode,
+  type WorldEntity,
+  type WorldSchema,
 } from '../types/models';
 import { OrnateCard } from '../components/OrnateCard';
 import { ConfirmModal } from '../components/Modals';
+import { ChangelogModal } from '../components/ChangelogModal';
 import { checkFileSystemSupport } from '../storage/FileSystemAdapter';
+import {
+  areHotkeysEqual,
+  captureHotkeyFromEvent,
+  formatHotkeyLabel,
+  normalizeEditorHotkeys,
+} from '../utils/hotkeyUtils';
+import { pluralizeUk } from '../utils/textMetrics';
 
 interface SettingsViewProps {
   project: BookProject | null;
@@ -24,7 +43,13 @@ interface SettingsViewProps {
   storageMode: StorageMode;
   storageLabel: string;
   folderName?: string;
+  changelog: ChangelogEntry[];
+  worldSchema: WorldSchema;
+  worldEntities: WorldEntity[];
+  chaptersMeta: ChapterMeta[];
+  onRollbackChangelog: (entryId: string) => Promise<boolean> | void;
   onUpdateSettings: (partial: Partial<EditorSettings>) => void;
+  onNotifyWarning?: (message: string) => void;
   onConnectLocalFolder: () => void;
   onSwitchToIndexedDb: () => void;
   onExportJson: () => void;
@@ -49,7 +74,13 @@ export function SettingsView({
   storageMode,
   storageLabel,
   folderName,
+  changelog,
+  worldSchema,
+  worldEntities,
+  chaptersMeta,
+  onRollbackChangelog,
   onUpdateSettings,
+  onNotifyWarning,
   onConnectLocalFolder,
   onSwitchToIndexedDb,
   onExportJson,
@@ -61,14 +92,85 @@ export function SettingsView({
   const [author, setAuthor] = useState(project?.author ?? '');
   const [description, setDescription] = useState(project?.description ?? '');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [changelogModalOpen, setChangelogModalOpen] = useState(false);
+  const [capturingAction, setCapturingAction] =
+    useState<EditorHotkeyAction | null>(null);
+  const hotkeysSectionRef = useRef<HTMLDivElement>(null);
 
   const fsSupport = checkFileSystemSupport();
+  const hotkeys = useMemo(
+    () => normalizeEditorHotkeys(settings.hotkeys),
+    [settings.hotkeys]
+  );
+  const isDefaultHotkeys = useMemo(
+    () => areHotkeysEqual(hotkeys, DEFAULT_EDITOR_HOTKEYS),
+    [hotkeys]
+  );
+  const scale = settings.scale ?? 100;
 
   useEffect(() => {
     setTitle(project?.title ?? '');
     setAuthor(project?.author ?? '');
     setDescription(project?.description ?? '');
   }, [project?.id, project?.title, project?.author, project?.description]);
+
+  // Capture key combination via e.code when rebinding a hotkey
+  useEffect(() => {
+    if (!capturingAction) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const res = captureHotkeyFromEvent(e);
+      if (!res.ok) {
+        if (res.reason === 'cancel') {
+          setCapturingAction(null);
+        } else if (res.reason === 'missing_modifier') {
+          onNotifyWarning?.(
+            'Для гарячої клавіші додайте Ctrl або Alt (наприклад, Ctrl + D).'
+          );
+        }
+        return;
+      }
+
+      const conflictingAction = HOTKEY_ACTION_ORDER.find(
+        (act) => act !== capturingAction && hotkeys[act] === res.combo
+      );
+      if (conflictingAction) {
+        onNotifyWarning?.(
+          `Комбінація «${formatHotkeyLabel(
+            res.combo
+          )}» вже призначена для дії «${HOTKEY_ACTION_LABELS[conflictingAction]}».`
+        );
+        return;
+      }
+
+      onUpdateSettings({
+        hotkeys: {
+          ...hotkeys,
+          [capturingAction]: res.combo,
+        },
+      });
+      setCapturingAction(null);
+    };
+
+    const handleMouseDownOutside = (e: MouseEvent) => {
+      if (
+        hotkeysSectionRef.current &&
+        !hotkeysSectionRef.current.contains(e.target as Node)
+      ) {
+        setCapturingAction(null);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('mousedown', handleMouseDownOutside);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('mousedown', handleMouseDownOutside);
+    };
+  }, [capturingAction, hotkeys, onNotifyWarning, onUpdateSettings]);
 
   const handleSaveProjectMeta = (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,7 +275,7 @@ export function SettingsView({
           </div>
 
           {/* Sliders */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <label htmlFor="setting-font-size" className="text-[var(--text-muted)]">
@@ -222,6 +324,29 @@ export function SettingsView({
 
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
+                <label htmlFor="setting-scale" className="text-[var(--text-muted)]">
+                  Масштаб тексту
+                </label>
+                <span className="text-[var(--text-primary)] font-medium tabular-nums">
+                  {scale}%
+                </span>
+              </div>
+              <input
+                id="setting-scale"
+                type="range"
+                min={85}
+                max={130}
+                step={5}
+                value={scale}
+                onChange={(e) =>
+                  onUpdateSettings({ scale: Number(e.target.value) })
+                }
+                className="w-full accent-[var(--gold-primary)]"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
                 <label htmlFor="setting-max-width" className="text-[var(--text-muted)]">
                   Ширина колонки
                 </label>
@@ -252,7 +377,7 @@ export function SettingsView({
             <p
               className={`text-[var(--text-primary)] ${previewFontClass}`}
               style={{
-                fontSize: `${settings.fontSize}px`,
+                fontSize: `${Math.round(settings.fontSize * (scale / 100) * 10) / 10}px`,
                 lineHeight: settings.lineHeight,
               }}
             >
@@ -260,6 +385,89 @@ export function SettingsView({
             </p>
           </div>
         </OrnateCard>
+
+        {/* 1.5. Customizable Hotkeys (Layout-Independent) */}
+        <div ref={hotkeysSectionRef}>
+          <OrnateCard as="section" contentClassName="p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Keyboard className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
+                  <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
+                    Гарячі клавіші
+                  </h2>
+                </div>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                  Комбінації прив&apos;язані до фізичних клавіш (працюють однаково
+                  в українській та англійській розкладках). Натисніть на
+                  поточну комбінацію, щоб перепризначити її.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={isDefaultHotkeys}
+                onClick={() => {
+                  setCapturingAction(null);
+                  onUpdateSettings({
+                    hotkeys: { ...DEFAULT_EDITOR_HOTKEYS },
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap self-start sm:self-center shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
+                <span>Скинути за замовчуванням</span>
+              </button>
+            </div>
+
+            <div className="divide-y divide-[var(--gold-divider)]/60 rounded-lg border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]/70">
+              {HOTKEY_ACTION_ORDER.map((action) => {
+                const isCapturing = capturingAction === action;
+                const combo = hotkeys[action];
+                return (
+                  <div
+                    key={action}
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[var(--text-primary)]">
+                        {HOTKEY_ACTION_LABELS[action]}
+                      </div>
+                      {isCapturing ? (
+                        <div className="text-[11px] text-[var(--gold-primary)] mt-0.5">
+                          Натисніть Ctrl / Alt / Shift + клавішу або Esc для
+                          скасування
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                          Діє у робочому просторі «Рукопис»
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCapturingAction((prev) =>
+                          prev === action ? null : action
+                        )
+                      }
+                      className={`h-9 min-w-[168px] px-3.5 rounded-md border text-xs font-code transition-all whitespace-nowrap shrink-0 ${
+                        isCapturing
+                          ? 'bg-[var(--bg-active)] border-[var(--gold-primary)] text-[var(--gold-bright)] ring-1 ring-[var(--gold-primary)]/45 animate-pulse'
+                          : 'bg-[var(--bg-surface)] border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {isCapturing
+                        ? 'Натисніть комбінацію…'
+                        : formatHotkeyLabel(combo)}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </OrnateCard>
+        </div>
 
         {/* 2. Local Storage & Backup */}
         <OrnateCard as="section" contentClassName="p-6 space-y-5">
@@ -277,7 +485,7 @@ export function SettingsView({
                 </div>
                 <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                   {storageMode === 'filesystem'
-                    ? 'Файли проєкту зберігаються напряму в обраній локальній папці (project.json, manuscript/structure.json, manuscript/chapters/*.md, notes/chapter-notes.json).'
+                    ? 'Файли проєкту зберігаються напряму в обраній локальній папці (project.json, manuscript/structure.json, manuscript/chapters/*.md, notes/chapter-notes.json, notes/fragment-notes.json, world/*, history/changelog.jsonl).'
                     : 'Дані автоматично зберігаються локально в IndexedDB вашого браузера без передачі на зовнішні сервери.'}
                 </p>
                 {fsSupport.reason && storageMode === 'indexeddb' && (
@@ -331,6 +539,46 @@ export function SettingsView({
             </button>
           </div>
         </OrnateCard>
+
+        {/* 2.5. Project-Wide Changelog & Rollback (Stage 4) */}
+        {project && (
+          <OrnateCard as="section" contentClassName="p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <History className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
+                  <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
+                    Журнал змін
+                  </h2>
+                </div>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-2xl">
+                  Покрокова історія редагувань полів сутностей світу та зв&apos;язків
+                  (формат «Було → Стало», зберігається в{' '}
+                  <code className="font-code text-[var(--gold-primary)]">
+                    history/changelog.jsonl
+                  </code>
+                  ). Ви можете відкотити будь-яке окреме поле без втрати решти
+                  даних.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-xs text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                  {changelog.length}{' '}
+                  {pluralizeUk(changelog.length, 'запис', 'записи', 'записів')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setChangelogModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                >
+                  <History className="w-4 h-4 text-[var(--gold-primary)]" />
+                  <span>Відкрити журнал змін</span>
+                </button>
+              </div>
+            </div>
+          </OrnateCard>
+        )}
 
         {/* 3. Active Book Metadata & Danger Zone */}
         {project && (
@@ -415,6 +663,17 @@ export function SettingsView({
           setDeleteModalOpen(false);
         }}
         onCancel={() => setDeleteModalOpen(false)}
+      />
+
+      <ChangelogModal
+        open={changelogModalOpen}
+        title={project ? `Журнал змін: ${project.title}` : 'Журнал змін проєкту'}
+        entries={changelog}
+        schema={worldSchema}
+        entities={worldEntities}
+        chaptersMeta={chaptersMeta}
+        onRollback={onRollbackChangelog}
+        onClose={() => setChangelogModalOpen(false)}
       />
     </div>
   );

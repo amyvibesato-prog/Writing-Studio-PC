@@ -1,15 +1,23 @@
 import {
+  createDefaultWorldSchema,
   DEFAULT_EDITOR_SETTINGS,
   type ActivityEvent,
   type BookProject,
+  type ChangelogEntry,
   type ChapterContent,
   type ChapterMeta,
   type ChapterNote,
   type EditorSettings,
+  type FragmentNote,
   type ManuscriptStructure,
   type ProjectSnapshot,
+  type WorldEntity,
+  type WorldRelation,
+  type WorldSchema,
 } from '../types/models';
 import { createId } from '../utils/textMetrics';
+import { normalizeWorldSchema } from '../utils/worldUtils';
+import { normalizeEditorSettings } from '../utils/hotkeyUtils';
 import type { StorageAdapter } from './StorageAdapter';
 
 interface DirectoryPickerWindow extends Window {
@@ -143,12 +151,15 @@ function sanitizeFileSegment(id: string): string {
 }
 
 /**
- * Local folder adapter implementing the Stage 1 layout:
+ * Local folder adapter layout:
  * - project.json
  * - manuscript/structure.json
  * - manuscript/chapters-meta.json
  * - manuscript/chapters/<chapter-id>.md
  * - notes/chapter-notes.json
+ * - notes/fragment-notes.json
+ * - world/schema.json, world/entities/*.json, world/relations.json
+ * - history/changelog.jsonl
  * - activity/events.json
  */
 export class FileSystemAdapter implements StorageAdapter {
@@ -210,6 +221,16 @@ export class FileSystemAdapter implements StorageAdapter {
     }
     try {
       await this.root.removeEntry('notes', { recursive: true });
+    } catch {
+      // Ignore if already absent
+    }
+    try {
+      await this.root.removeEntry('world', { recursive: true });
+    } catch {
+      // Ignore if already absent
+    }
+    try {
+      await this.root.removeEntry('history', { recursive: true });
     } catch {
       // Ignore if already absent
     }
@@ -344,6 +365,278 @@ export class FileSystemAdapter implements StorageAdapter {
     await writeJsonFile(notesDir, 'chapter-notes.json', notes);
   }
 
+  async getWorldSchema(_projectId: string): Promise<WorldSchema> {
+    try {
+      const worldDir = await this.root.getDirectoryHandle('world');
+      const data = await readJsonFile<WorldSchema>(worldDir, 'schema.json');
+      return normalizeWorldSchema(data);
+    } catch {
+      return createDefaultWorldSchema();
+    }
+  }
+
+  async saveWorldSchema(_projectId: string, schema: WorldSchema): Promise<void> {
+    const worldDir = await this.getSubDir('world');
+    await writeJsonFile(worldDir, 'schema.json', schema);
+  }
+
+  async listWorldEntities(projectId: string): Promise<WorldEntity[]> {
+    try {
+      const worldDir = await this.root.getDirectoryHandle('world');
+      const entitiesDir = await worldDir.getDirectoryHandle('entities');
+      const entities: WorldEntity[] = [];
+      for await (const handle of entitiesDir.values()) {
+        if (handle.kind === 'file' && handle.name.endsWith('.json')) {
+          const data = await readJsonFile<WorldEntity>(entitiesDir, handle.name);
+          if (data && typeof data.id === 'string' && typeof data.name === 'string') {
+            entities.push({ ...data, projectId });
+          }
+        }
+      }
+      return entities;
+    } catch {
+      return [];
+    }
+  }
+
+  async saveWorldEntity(projectId: string, entity: WorldEntity): Promise<void> {
+    const entitiesDir = await this.getSubDir('world', 'entities');
+    const fileName = `${sanitizeFileSegment(entity.id)}.json`;
+    await writeJsonFile(entitiesDir, fileName, { ...entity, projectId });
+  }
+
+  async saveAllWorldEntities(
+    projectId: string,
+    entities: WorldEntity[]
+  ): Promise<void> {
+    const entitiesDir = await this.getSubDir('world', 'entities');
+    for (const entity of entities) {
+      const fileName = `${sanitizeFileSegment(entity.id)}.json`;
+      await writeJsonFile(entitiesDir, fileName, { ...entity, projectId });
+    }
+  }
+
+  async deleteWorldEntity(_projectId: string, entityId: string): Promise<void> {
+    try {
+      const worldDir = await this.root.getDirectoryHandle('world');
+      const entitiesDir = await worldDir.getDirectoryHandle('entities');
+      await entitiesDir.removeEntry(`${sanitizeFileSegment(entityId)}.json`);
+    } catch {
+      // Ignore missing file
+    }
+  }
+
+  async listWorldRelations(projectId: string): Promise<WorldRelation[]> {
+    try {
+      const worldDir = await this.root.getDirectoryHandle('world');
+      const data = await readJsonFile<WorldRelation[]>(
+        worldDir,
+        'relations.json'
+      );
+      if (!Array.isArray(data)) return [];
+      return data
+        .filter(
+          (item): item is WorldRelation =>
+            Boolean(item) &&
+            typeof item.id === 'string' &&
+            typeof item.sourceEntityId === 'string' &&
+            typeof item.targetEntityId === 'string'
+        )
+        .map((rel) => ({ ...rel, projectId }))
+        .sort(
+          (a, b) =>
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+    } catch {
+      return [];
+    }
+  }
+
+  async saveWorldRelation(
+    projectId: string,
+    relation: WorldRelation
+  ): Promise<void> {
+    const existing = await this.listWorldRelations(projectId);
+    const idx = existing.findIndex((r) => r.id === relation.id);
+    const nextItem: WorldRelation = { ...relation, projectId };
+    if (idx >= 0) {
+      existing[idx] = nextItem;
+    } else {
+      existing.unshift(nextItem);
+    }
+    const worldDir = await this.getSubDir('world');
+    await writeJsonFile(worldDir, 'relations.json', existing);
+  }
+
+  async saveAllWorldRelations(
+    projectId: string,
+    relations: WorldRelation[]
+  ): Promise<void> {
+    const existing = await this.listWorldRelations(projectId);
+    const byId = new Map<string, WorldRelation>();
+    for (const rel of existing) {
+      byId.set(rel.id, rel);
+    }
+    for (const rel of relations) {
+      byId.set(rel.id, { ...rel, projectId });
+    }
+    const worldDir = await this.getSubDir('world');
+    await writeJsonFile(worldDir, 'relations.json', Array.from(byId.values()));
+  }
+
+  async deleteWorldRelation(
+    projectId: string,
+    relationId: string
+  ): Promise<void> {
+    const existing = await this.listWorldRelations(projectId);
+    const filtered = existing.filter((r) => r.id !== relationId);
+    const worldDir = await this.getSubDir('world');
+    await writeJsonFile(worldDir, 'relations.json', filtered);
+  }
+
+  async listChangelog(projectId: string): Promise<ChangelogEntry[]> {
+    try {
+      const historyDir = await this.root.getDirectoryHandle('history');
+      const raw = await readTextFile(historyDir, 'changelog.jsonl');
+      if (!raw) return [];
+      const entries: ChangelogEntry[] = [];
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed) as ChangelogEntry;
+          if (
+            parsed &&
+            typeof parsed.id === 'string' &&
+            typeof parsed.fieldKey === 'string' &&
+            typeof parsed.targetId === 'string'
+          ) {
+            entries.push({ ...parsed, projectId });
+          }
+        } catch {
+          // Ignore malformed JSONL lines safely
+        }
+      }
+      return entries.sort(
+        (a, b) =>
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async appendChangelogEntries(
+    projectId: string,
+    entries: ChangelogEntry[]
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    const existing = await this.listChangelog(projectId);
+    const merged = [
+      ...entries.map((e) => ({ ...e, projectId })),
+      ...existing,
+    ].sort(
+      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+    );
+    await this.saveAllChangelog(projectId, merged);
+  }
+
+  async saveAllChangelog(
+    projectId: string,
+    entries: ChangelogEntry[]
+  ): Promise<void> {
+    const historyDir = await this.getSubDir('history');
+    const orderedChronological = [...entries]
+      .map((e) => ({ ...e, projectId }))
+      .sort(
+        (a, b) =>
+          new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+      );
+    const jsonl =
+      orderedChronological.length > 0
+        ? `${orderedChronological.map((e) => JSON.stringify(e)).join('\n')}\n`
+        : '';
+    await writeTextFile(historyDir, 'changelog.jsonl', jsonl);
+  }
+
+  async listFragmentNotes(projectId: string): Promise<FragmentNote[]> {
+    try {
+      const notesDir = await this.root.getDirectoryHandle('notes');
+      const data = await readJsonFile<FragmentNote[]>(
+        notesDir,
+        'fragment-notes.json'
+      );
+      if (!Array.isArray(data)) return [];
+      return data
+        .filter(
+          (item): item is FragmentNote =>
+            Boolean(item) &&
+            typeof item.id === 'string' &&
+            typeof item.chapterId === 'string' &&
+            typeof item.quote === 'string'
+        )
+        .map((note) => ({ ...note, projectId }))
+        .sort(
+          (a, b) =>
+            a.startOffset - b.startOffset ||
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        );
+    } catch {
+      return [];
+    }
+  }
+
+  async saveFragmentNote(projectId: string, note: FragmentNote): Promise<void> {
+    const existing = await this.listFragmentNotes(projectId);
+    const idx = existing.findIndex((n) => n.id === note.id);
+    const nextItem: FragmentNote = { ...note, projectId };
+    if (idx >= 0) {
+      existing[idx] = nextItem;
+    } else {
+      existing.push(nextItem);
+    }
+    const notesDir = await this.getSubDir('notes');
+    await writeJsonFile(notesDir, 'fragment-notes.json', existing);
+  }
+
+  async saveAllFragmentNotes(
+    projectId: string,
+    notes: FragmentNote[]
+  ): Promise<void> {
+    if (notes.length === 0) return;
+    const existing = await this.listFragmentNotes(projectId);
+    const byId = new Map<string, FragmentNote>();
+    for (const item of existing) {
+      byId.set(item.id, item);
+    }
+    for (const item of notes) {
+      byId.set(item.id, { ...item, projectId });
+    }
+    const notesDir = await this.getSubDir('notes');
+    await writeJsonFile(
+      notesDir,
+      'fragment-notes.json',
+      Array.from(byId.values())
+    );
+  }
+
+  async deleteFragmentNote(projectId: string, noteId: string): Promise<void> {
+    const existing = await this.listFragmentNotes(projectId);
+    const filtered = existing.filter((n) => n.id !== noteId);
+    const notesDir = await this.getSubDir('notes');
+    await writeJsonFile(notesDir, 'fragment-notes.json', filtered);
+  }
+
+  async deleteFragmentNotesForChapter(
+    projectId: string,
+    chapterId: string
+  ): Promise<void> {
+    const existing = await this.listFragmentNotes(projectId);
+    const filtered = existing.filter((n) => n.chapterId !== chapterId);
+    const notesDir = await this.getSubDir('notes');
+    await writeJsonFile(notesDir, 'fragment-notes.json', filtered);
+  }
+
   async getActivityEvents(_projectId: string): Promise<ActivityEvent[]> {
     try {
       const activityDir = await this.root.getDirectoryHandle('activity');
@@ -375,12 +668,12 @@ export class FileSystemAdapter implements StorageAdapter {
     try {
       const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (raw) {
-        return { ...DEFAULT_EDITOR_SETTINGS, ...JSON.parse(raw) };
+        return normalizeEditorSettings(JSON.parse(raw));
       }
     } catch {
       // Fallback to default
     }
-    return { ...DEFAULT_EDITOR_SETTINGS };
+    return normalizeEditorSettings(null);
   }
 
   async saveSettings(settings: EditorSettings): Promise<void> {
@@ -404,13 +697,27 @@ export class FileSystemAdapter implements StorageAdapter {
     if (!project) {
       throw new Error('У локальній папці не знайдено проєкт для експорту.');
     }
-    const [structure, chaptersMeta, chapterNotes, activityEvents] =
-      await Promise.all([
-        this.getStructure(projectId),
-        this.listChaptersMeta(projectId),
-        this.getChapterNotes(projectId),
-        this.getActivityEvents(projectId),
-      ]);
+    const [
+      structure,
+      chaptersMeta,
+      chapterNotes,
+      activityEvents,
+      worldSchema,
+      worldEntities,
+      worldRelations,
+      changelog,
+      fragmentNotes,
+    ] = await Promise.all([
+      this.getStructure(projectId),
+      this.listChaptersMeta(projectId),
+      this.getChapterNotes(projectId),
+      this.getActivityEvents(projectId),
+      this.getWorldSchema(projectId),
+      this.listWorldEntities(projectId),
+      this.listWorldRelations(projectId),
+      this.listChangelog(projectId),
+      this.listFragmentNotes(projectId),
+    ]);
 
     const chaptersContent: Record<string, string> = {};
     for (const ch of chaptersMeta) {
@@ -428,6 +735,11 @@ export class FileSystemAdapter implements StorageAdapter {
       chaptersContent,
       chapterNotes,
       activityEvents,
+      worldSchema,
+      worldEntities,
+      worldRelations,
+      changelog,
+      fragmentNotes,
     };
   }
 
@@ -445,6 +757,50 @@ export class FileSystemAdapter implements StorageAdapter {
 
     const notesDir = await this.getSubDir('notes');
     await writeJsonFile(notesDir, 'chapter-notes.json', snapshot.chapterNotes);
+    await writeJsonFile(
+      notesDir,
+      'fragment-notes.json',
+      (snapshot.fragmentNotes ?? []).map((note) => ({
+        ...note,
+        projectId: project.id,
+      }))
+    );
+
+    try {
+      await this.root.removeEntry('world', { recursive: true });
+    } catch {
+      // Ignore if absent
+    }
+    await this.saveWorldSchema(
+      project.id,
+      normalizeWorldSchema(snapshot.worldSchema ?? createDefaultWorldSchema())
+    );
+    if (snapshot.worldEntities && snapshot.worldEntities.length > 0) {
+      await this.saveAllWorldEntities(
+        project.id,
+        snapshot.worldEntities.map((entity) => ({
+          ...entity,
+          projectId: project.id,
+        }))
+      );
+    }
+    const worldDir = await this.getSubDir('world');
+    await writeJsonFile(
+      worldDir,
+      'relations.json',
+      (snapshot.worldRelations ?? []).map((relation) => ({
+        ...relation,
+        projectId: project.id,
+      }))
+    );
+
+    await this.saveAllChangelog(
+      project.id,
+      (snapshot.changelog ?? []).map((entry) => ({
+        ...entry,
+        projectId: project.id,
+      }))
+    );
 
     const events: ActivityEvent[] = [
       {

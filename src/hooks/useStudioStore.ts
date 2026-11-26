@@ -1,18 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  createDefaultWorldSchema,
   DEFAULT_EDITOR_SETTINGS,
   type ActiveScreen,
   type ActivityEvent,
   type ActivityEventType,
   type BookProject,
+  type ChangelogEntry,
   type ChapterMeta,
   type ChapterNote,
   type ChapterStatus,
   type EditorSettings,
+  type FragmentNote,
+  type KnowledgePerspective,
   type ManuscriptStructure,
   type Part,
+  type ProvenanceStatus,
+  type RelationDirection,
+  type RelationHistoryEntry,
   type SaveStatus,
   type ToastNotice,
+  type WorldEntity,
+  type WorldRelation,
+  type WorldSchema,
 } from '../types/models';
 import type { StorageAdapter } from '../storage/StorageAdapter';
 import { IndexedDBAdapter } from '../storage/IndexedDBAdapter';
@@ -27,6 +37,26 @@ import {
   pluralizeUk,
   type ParsedMdChapter,
 } from '../utils/textMetrics';
+import {
+  getCategoryLabel,
+  getRelationDisplayLabel,
+  getSubtypesForCategory,
+  isValidParentAssignment,
+} from '../utils/worldUtils';
+import {
+  applyEntityFieldRollback,
+  applyRelationFieldRollback,
+  buildRelationTargetLabel,
+  diffWorldEntities,
+  diffWorldRelations,
+  ENTITY_CORE_PROVENANCE_FIELDS,
+} from '../utils/provenanceUtils';
+import {
+  createFragmentNoteFromSelection,
+  reanchorFragmentNoteToSelection,
+  reconcileChapterFragmentNotes,
+} from '../utils/fragmentNoteUtils';
+import { normalizeEditorSettings } from '../utils/hotkeyUtils';
 
 const AUTOSAVE_DELAY_MS = 600;
 
@@ -40,6 +70,11 @@ interface PendingNoteSave {
   projectId: string;
   chapterId: string;
   content: string;
+}
+
+interface PendingEntitySave {
+  projectId: string;
+  entity: WorldEntity;
 }
 
 export function useStudioStore() {
@@ -68,6 +103,14 @@ export function useStudioStore() {
     Record<string, ChapterNote>
   >({});
   const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>([]);
+  const [worldSchema, setWorldSchema] = useState<WorldSchema>(() =>
+    createDefaultWorldSchema()
+  );
+  const [worldEntities, setWorldEntities] = useState<WorldEntity[]>([]);
+  const [worldRelations, setWorldRelations] = useState<WorldRelation[]>([]);
+  const [changelog, setChangelog] = useState<ChangelogEntry[]>([]);
+  const [fragmentNotes, setFragmentNotes] = useState<FragmentNote[]>([]);
+  const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
@@ -78,9 +121,20 @@ export function useStudioStore() {
   const pendingContentRef = useRef<PendingContentSave | null>(null);
   const noteTimerRef = useRef<number | null>(null);
   const pendingNoteRef = useRef<PendingNoteSave | null>(null);
+  const entityTimerRef = useRef<number | null>(null);
+  const pendingEntityRef = useRef<PendingEntitySave | null>(null);
   const chaptersMetaRef = useRef<ChapterMeta[]>(chaptersMeta);
   const activeProjectRef = useRef<BookProject | null>(activeProject);
   const activityEventsRef = useRef<ActivityEvent[]>(activityEvents);
+  const worldEntitiesRef = useRef<WorldEntity[]>(worldEntities);
+  const worldRelationsRef = useRef<WorldRelation[]>(worldRelations);
+  const worldSchemaRef = useRef<WorldSchema>(worldSchema);
+  const changelogRef = useRef<ChangelogEntry[]>(changelog);
+  const fragmentNotesRef = useRef<FragmentNote[]>(fragmentNotes);
+  const chapterContentRef = useRef<string>(chapterContent);
+  const persistedEntitiesSnapshotRef = useRef<Map<string, WorldEntity>>(
+    new Map()
+  );
 
   useEffect(() => {
     chaptersMetaRef.current = chaptersMeta;
@@ -93,6 +147,30 @@ export function useStudioStore() {
   useEffect(() => {
     activityEventsRef.current = activityEvents;
   }, [activityEvents]);
+
+  useEffect(() => {
+    worldEntitiesRef.current = worldEntities;
+  }, [worldEntities]);
+
+  useEffect(() => {
+    worldRelationsRef.current = worldRelations;
+  }, [worldRelations]);
+
+  useEffect(() => {
+    worldSchemaRef.current = worldSchema;
+  }, [worldSchema]);
+
+  useEffect(() => {
+    changelogRef.current = changelog;
+  }, [changelog]);
+
+  useEffect(() => {
+    fragmentNotesRef.current = fragmentNotes;
+  }, [fragmentNotes]);
+
+  useEffect(() => {
+    chapterContentRef.current = chapterContent;
+  }, [chapterContent]);
 
   // Apply Dark/Light theme class on <html>
   useEffect(() => {
@@ -183,6 +261,24 @@ export function useStudioStore() {
         pending.content
       );
 
+      // Persist reconciled fragment notes strictly separate from pure .md chapter text
+      const chapterFragNotes = fragmentNotesRef.current.filter(
+        (n) => n.chapterId === pending.chapterId
+      );
+      if (chapterFragNotes.length > 0) {
+        const { notes: reconciled } = reconcileChapterFragmentNotes(
+          chapterFragNotes,
+          pending.content
+        );
+        const byId = new Map(reconciled.map((n) => [n.id, n]));
+        const nextAll = fragmentNotesRef.current.map((n) => byId.get(n.id) ?? n);
+        fragmentNotesRef.current = nextAll;
+        if (activeProjectRef.current?.id === pending.projectId) {
+          setFragmentNotes(nextAll);
+        }
+        await adapter.saveAllFragmentNotes(pending.projectId, reconciled);
+      }
+
       const now = new Date().toISOString();
       const words = countWords(pending.content);
       const currentMeta = chaptersMetaRef.current.find(
@@ -271,9 +367,109 @@ export function useStudioStore() {
     }
   }, [pushToast]);
 
+  const flushWorldEntity = useCallback(async () => {
+    if (entityTimerRef.current !== null) {
+      window.clearTimeout(entityTimerRef.current);
+      entityTimerRef.current = null;
+    }
+    const pending = pendingEntityRef.current;
+    if (!pending) return;
+    pendingEntityRef.current = null;
+
+    const adapter = adapterRef.current;
+    if (!adapter) return;
+
+    try {
+      setSaveStatus('saving');
+      const now = new Date().toISOString();
+      const persistedEntity: WorldEntity = {
+        ...pending.entity,
+        name: pending.entity.name.trim() || 'Без назви',
+        version: Math.max(1, pending.entity.version) + 1,
+        updatedAt: now,
+      };
+      const prevPersisted = persistedEntitiesSnapshotRef.current.get(
+        persistedEntity.id
+      );
+      const diffEntries = prevPersisted
+        ? diffWorldEntities(
+            prevPersisted,
+            persistedEntity,
+            worldSchemaRef.current,
+            'USER',
+            now
+          )
+        : [];
+
+      await adapter.saveWorldEntity(pending.projectId, persistedEntity);
+      persistedEntitiesSnapshotRef.current.set(
+        persistedEntity.id,
+        persistedEntity
+      );
+
+      if (diffEntries.length > 0) {
+        await adapter.appendChangelogEntries(pending.projectId, diffEntries);
+        if (activeProjectRef.current?.id === pending.projectId) {
+          const nextChangelog = [...diffEntries, ...changelogRef.current];
+          changelogRef.current = nextChangelog;
+          setChangelog(nextChangelog);
+        }
+      }
+
+      if (activeProjectRef.current?.id === pending.projectId) {
+        setWorldEntities((prev) =>
+          prev.map((e) =>
+            e.id === persistedEntity.id
+              ? {
+                  ...e,
+                  version: persistedEntity.version,
+                  updatedAt: persistedEntity.updatedAt,
+                }
+              : e
+          )
+        );
+        const updatedProj: BookProject = {
+          ...activeProjectRef.current,
+          updatedAt: now,
+        };
+        await adapter.saveProject(updatedProj);
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+      }
+
+      const catLabel = getCategoryLabel(
+        persistedEntity.categoryCode,
+        worldSchemaRef.current
+      );
+      await recordEvent(
+        pending.projectId,
+        'entity_updated',
+        `Оновлено сутність «${persistedEntity.name}» (${catLabel})`,
+        5
+      );
+
+      setLastSavedAt(now);
+      setSaveStatus('saved');
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast(
+        'error',
+        err instanceof Error
+          ? `Помилка збереження сутності: ${err.message}`
+          : 'Не вдалося зберегти зміни сутності світу.'
+      );
+    }
+  }, [pushToast, recordEvent]);
+
   const flushAllPending = useCallback(async () => {
-    await Promise.all([flushChapterContent(), flushChapterNote()]);
-  }, [flushChapterContent, flushChapterNote]);
+    await Promise.all([
+      flushChapterContent(),
+      flushChapterNote(),
+      flushWorldEntity(),
+    ]);
+  }, [flushChapterContent, flushChapterNote, flushWorldEntity]);
 
   // Flush on page hide / beforeunload
   useEffect(() => {
@@ -303,15 +499,37 @@ export function useStudioStore() {
         setChapterContent('');
         setChapterNotesMap({});
         setActivityEvents([]);
+        setWorldSchema(createDefaultWorldSchema());
+        setWorldEntities([]);
+        setWorldRelations([]);
+        setChangelog([]);
+        setFragmentNotes([]);
+        persistedEntitiesSnapshotRef.current = new Map();
+        setActiveEntityId(null);
         setLastSavedAt(null);
         return;
       }
 
-      const [struct, metas, notes, events] = await Promise.all([
+      const [
+        struct,
+        metas,
+        notes,
+        events,
+        loadedWorldSchema,
+        loadedEntities,
+        loadedRelations,
+        loadedChangelog,
+        loadedFragmentNotes,
+      ] = await Promise.all([
         adapter.getStructure(project.id),
         adapter.listChaptersMeta(project.id),
         adapter.getChapterNotes(project.id),
         adapter.getActivityEvents(project.id),
+        adapter.getWorldSchema(project.id),
+        adapter.listWorldEntities(project.id),
+        adapter.listWorldRelations(project.id),
+        adapter.listChangelog(project.id),
+        adapter.listFragmentNotes(project.id),
       ]);
 
       setActiveProject(project);
@@ -319,6 +537,15 @@ export function useStudioStore() {
       setChaptersMeta(metas);
       setChapterNotesMap(notes);
       setActivityEvents(events);
+      setWorldSchema(loadedWorldSchema);
+      setWorldEntities(loadedEntities);
+      setWorldRelations(loadedRelations);
+      setChangelog(loadedChangelog);
+      setFragmentNotes(loadedFragmentNotes);
+      persistedEntitiesSnapshotRef.current = new Map(
+        loadedEntities.map((e) => [e.id, e])
+      );
+      setActiveEntityId(null);
       await adapter.setLastActiveProjectId(project.id);
 
       // Pick most recently edited chapter or first chapter in structure
@@ -405,7 +632,13 @@ export function useStudioStore() {
   const updateSettings = useCallback(
     async (partial: Partial<EditorSettings>) => {
       setSettings((prev) => {
-        const next = { ...prev, ...partial };
+        const next = normalizeEditorSettings({
+          ...prev,
+          ...partial,
+          hotkeys: partial.hotkeys
+            ? { ...(prev.hotkeys ?? {}), ...partial.hotkeys }
+            : prev.hotkeys,
+        });
         void adapterRef.current?.saveSettings(next);
         void indexedDbRef.current?.saveSettings(next);
         return next;
@@ -493,6 +726,7 @@ export function useStudioStore() {
       try {
         await adapter.saveProject(project);
         await adapter.saveStructure(project.id, { parts: [] });
+        await adapter.saveWorldSchema(project.id, createDefaultWorldSchema());
         await adapter.addActivityEvent(project.id, {
           id: createId('ev'),
           projectId: project.id,
@@ -615,7 +849,27 @@ export function useStudioStore() {
       if (!proj || !activeChapterId) return;
 
       setChapterContent(newContent);
+      chapterContentRef.current = newContent;
       setSaveStatus('saving');
+
+      // Reconcile fragment note anchors live against pure Markdown text (never modifying content)
+      const chapterFragNotes = fragmentNotesRef.current.filter(
+        (n) => n.chapterId === activeChapterId
+      );
+      if (chapterFragNotes.length > 0) {
+        const { notes: reconciled, changed } = reconcileChapterFragmentNotes(
+          chapterFragNotes,
+          newContent
+        );
+        if (changed.length > 0) {
+          const byId = new Map(reconciled.map((n) => [n.id, n]));
+          const nextAll = fragmentNotesRef.current.map(
+            (n) => byId.get(n.id) ?? n
+          );
+          fragmentNotesRef.current = nextAll;
+          setFragmentNotes(nextAll);
+        }
+      }
 
       // Keep live wordCount in metadata responsive without waiting for debounce
       const words = countWords(newContent);
@@ -777,11 +1031,56 @@ export function useStudioStore() {
           await adapter.deleteChapterMeta(proj.id, chId);
           await adapter.deleteChapterContent(proj.id, chId);
           await adapter.deleteChapterNote(proj.id, chId);
+          await adapter.deleteFragmentNotesForChapter(proj.id, chId);
         }
         await adapter.saveStructure(proj.id, nextStructure);
 
         const removedIds = new Set(partToDelete.chapterIds);
         const remainingMetas = chaptersMeta.filter((c) => !removedIds.has(c.id));
+
+        if (removedIds.size > 0) {
+          const remainingFragmentNotes = fragmentNotesRef.current.filter(
+            (n) => !removedIds.has(n.chapterId)
+          );
+          if (remainingFragmentNotes.length !== fragmentNotesRef.current.length) {
+            fragmentNotesRef.current = remainingFragmentNotes;
+            setFragmentNotes(remainingFragmentNotes);
+          }
+        }
+
+        // Safely clear chapter references from relations without deleting relations
+        if (removedIds.size > 0) {
+          const now = new Date().toISOString();
+          const touchedRelations: WorldRelation[] = [];
+          const nextRelations = worldRelationsRef.current.map((rel) => {
+            const clearSource =
+              rel.sourceChapterId && removedIds.has(rel.sourceChapterId);
+            const hasHistoryRef = rel.history.some(
+              (h) => h.chapterId && removedIds.has(h.chapterId)
+            );
+            if (!clearSource && !hasHistoryRef) return rel;
+            const cleaned: WorldRelation = {
+              ...rel,
+              sourceChapterId: clearSource ? null : rel.sourceChapterId,
+              history: hasHistoryRef
+                ? rel.history.map((h) =>
+                    h.chapterId && removedIds.has(h.chapterId)
+                      ? { ...h, chapterId: null }
+                      : h
+                  )
+                : rel.history,
+              updatedAt: now,
+            };
+            touchedRelations.push(cleaned);
+            return cleaned;
+          });
+          if (touchedRelations.length > 0) {
+            await adapter.saveAllWorldRelations(proj.id, touchedRelations);
+            worldRelationsRef.current = nextRelations;
+            setWorldRelations(nextRelations);
+          }
+        }
+
         setStructure(nextStructure);
         setChaptersMeta(remainingMetas);
         setChapterNotesMap((prev) => {
@@ -1069,7 +1368,44 @@ export function useStudioStore() {
         await adapter.deleteChapterMeta(proj.id, chapterId);
         await adapter.deleteChapterContent(proj.id, chapterId);
         await adapter.deleteChapterNote(proj.id, chapterId);
+        await adapter.deleteFragmentNotesForChapter(proj.id, chapterId);
         await adapter.saveStructure(proj.id, nextStructure);
+
+        const remainingFragmentNotes = fragmentNotesRef.current.filter(
+          (n) => n.chapterId !== chapterId
+        );
+        if (remainingFragmentNotes.length !== fragmentNotesRef.current.length) {
+          fragmentNotesRef.current = remainingFragmentNotes;
+          setFragmentNotes(remainingFragmentNotes);
+        }
+
+        // Safely clear chapter references in relations without deleting relations
+        const now = new Date().toISOString();
+        const touchedRelations: WorldRelation[] = [];
+        const nextRelations = worldRelationsRef.current.map((rel) => {
+          const clearSource = rel.sourceChapterId === chapterId;
+          const hasHistoryRef = rel.history.some(
+            (h) => h.chapterId === chapterId
+          );
+          if (!clearSource && !hasHistoryRef) return rel;
+          const cleaned: WorldRelation = {
+            ...rel,
+            sourceChapterId: clearSource ? null : rel.sourceChapterId,
+            history: hasHistoryRef
+              ? rel.history.map((h) =>
+                  h.chapterId === chapterId ? { ...h, chapterId: null } : h
+                )
+              : rel.history,
+            updatedAt: now,
+          };
+          touchedRelations.push(cleaned);
+          return cleaned;
+        });
+        if (touchedRelations.length > 0) {
+          await adapter.saveAllWorldRelations(proj.id, touchedRelations);
+          worldRelationsRef.current = nextRelations;
+          setWorldRelations(nextRelations);
+        }
 
         const remainingMetas = chaptersMeta.filter((c) => c.id !== chapterId);
         setStructure(nextStructure);
@@ -1146,6 +1482,7 @@ export function useStudioStore() {
             protocolVersion: '2.0',
           };
           await adapter.saveProject(proj);
+          await adapter.saveWorldSchema(proj.id, createDefaultWorldSchema());
           currentStruct = { parts: [] };
           currentMetas = [];
         }
@@ -1341,6 +1678,1055 @@ export function useStudioStore() {
     [flushAllPending, loadProjectData, pushToast]
   );
 
+  // World Encyclopedia CRUD (Stage 2A)
+  const selectWorldEntity = useCallback(
+    async (entityId: string | null) => {
+      if (entityId === activeEntityId) return;
+      await flushWorldEntity();
+      setActiveEntityId(entityId);
+    },
+    [activeEntityId, flushWorldEntity]
+  );
+
+  const createWorldEntity = useCallback(
+    async (options?: {
+      categoryCode?: string;
+      subtypeCode?: string | null;
+      name?: string;
+    }) => {
+      await flushWorldEntity();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return null;
+
+      const schema = worldSchemaRef.current;
+      const categoryCode =
+        options?.categoryCode &&
+        schema.categories.some((c) => c.code === options.categoryCode)
+          ? options.categoryCode
+          : 'LORE';
+
+      const validSubtypes = getSubtypesForCategory(categoryCode, schema);
+      const subtypeCode =
+        options?.subtypeCode &&
+        validSubtypes.some((s) => s.code === options.subtypeCode)
+          ? options.subtypeCode
+          : null;
+
+      const now = new Date().toISOString();
+      const entityName = options?.name?.trim() || 'Нова сутність';
+
+      const newEntity: WorldEntity = {
+        id: createId('ent'),
+        projectId: proj.id,
+        categoryCode,
+        subtypeCode,
+        parentId: null,
+        name: entityName,
+        aliases: [],
+        summary: '',
+        description: '',
+        tags: [],
+        knowledgePerspectives: ['author'],
+        imageDataUrl: null,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveWorldEntity(proj.id, newEntity);
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+
+        const nextList = [newEntity, ...worldEntitiesRef.current];
+        worldEntitiesRef.current = nextList;
+        persistedEntitiesSnapshotRef.current.set(newEntity.id, newEntity);
+        setWorldEntities(nextList);
+        setActiveEntityId(newEntity.id);
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        const catLabel = getCategoryLabel(categoryCode, schema);
+        await recordEvent(
+          proj.id,
+          'entity_created',
+          `Створено сутність «${newEntity.name}» (${catLabel})`
+        );
+        return newEntity;
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Не вдалося створити сутність: ${err.message}`
+            : 'Не вдалося створити сутність світу.'
+        );
+        return null;
+      }
+    },
+    [flushWorldEntity, pushToast, recordEvent]
+  );
+
+  const updateWorldEntity = useCallback(
+    (
+      entityId: string,
+      patch: Partial<Omit<WorldEntity, 'id' | 'projectId' | 'createdAt' | 'version'>>,
+      immediate = false
+    ) => {
+      const proj = activeProjectRef.current;
+      const adapter = adapterRef.current;
+      if (!proj) return;
+
+      const currentList = worldEntitiesRef.current;
+      const target = currentList.find((e) => e.id === entityId);
+      if (!target) return;
+
+      const schema = worldSchemaRef.current;
+      const nextCategory = patch.categoryCode ?? target.categoryCode;
+      const categoryChanged = nextCategory !== target.categoryCode;
+
+      const validSubtypes = getSubtypesForCategory(nextCategory, schema, true);
+      let nextSubtype =
+        patch.subtypeCode !== undefined ? patch.subtypeCode : target.subtypeCode;
+      if (
+        nextSubtype &&
+        !validSubtypes.some((s) => s.code === nextSubtype)
+      ) {
+        nextSubtype = null;
+      }
+
+      let nextParentId =
+        patch.parentId !== undefined ? patch.parentId : target.parentId;
+      if (
+        nextParentId &&
+        !isValidParentAssignment(entityId, nextCategory, nextParentId, currentList)
+      ) {
+        nextParentId = null;
+      }
+
+      // Automatically mark author-edited core fields as USER provenance unless explicitly toggled
+      const nextFieldProvenance: Record<string, ProvenanceStatus> = {
+        ...(target.fieldProvenance ?? {}),
+        ...(patch.fieldProvenance ?? {}),
+      };
+      for (const fieldKey of ENTITY_CORE_PROVENANCE_FIELDS) {
+        if (
+          Object.prototype.hasOwnProperty.call(patch, fieldKey) &&
+          (!patch.fieldProvenance ||
+            !Object.prototype.hasOwnProperty.call(
+              patch.fieldProvenance,
+              fieldKey
+            ))
+        ) {
+          nextFieldProvenance[fieldKey] = 'USER';
+        }
+      }
+
+      const nextEntity: WorldEntity = {
+        ...target,
+        ...patch,
+        categoryCode: nextCategory,
+        subtypeCode: nextSubtype,
+        parentId: nextParentId,
+        fieldProvenance:
+          Object.keys(nextFieldProvenance).length > 0
+            ? nextFieldProvenance
+            : undefined,
+      };
+
+      // If category changed, detach any direct children that belonged to the previous category
+      const now = new Date().toISOString();
+      const detachedChildren: WorldEntity[] = [];
+      const nextList = currentList.map((item) => {
+        if (item.id === entityId) return nextEntity;
+        if (categoryChanged && item.parentId === entityId) {
+          const detached: WorldEntity = {
+            ...item,
+            parentId: null,
+            version: Math.max(1, item.version) + 1,
+            updatedAt: now,
+          };
+          detachedChildren.push(detached);
+          return detached;
+        }
+        return item;
+      });
+
+      worldEntitiesRef.current = nextList;
+      setWorldEntities(nextList);
+      setSaveStatus('saving');
+
+      if (detachedChildren.length > 0 && adapter) {
+        void adapter.saveAllWorldEntities(proj.id, detachedChildren);
+      }
+
+      // If another entity was pending, flush it first before queuing the new one
+      if (
+        pendingEntityRef.current &&
+        pendingEntityRef.current.entity.id !== entityId
+      ) {
+        void flushWorldEntity();
+      }
+
+      pendingEntityRef.current = {
+        projectId: proj.id,
+        entity: nextEntity,
+      };
+
+      if (entityTimerRef.current !== null) {
+        window.clearTimeout(entityTimerRef.current);
+        entityTimerRef.current = null;
+      }
+
+      if (immediate) {
+        void flushWorldEntity();
+      } else {
+        entityTimerRef.current = window.setTimeout(() => {
+          void flushWorldEntity();
+        }, AUTOSAVE_DELAY_MS);
+      }
+    },
+    [flushWorldEntity]
+  );
+
+  const deleteWorldEntity = useCallback(
+    async (entityId: string) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      // Cancel pending autosave for the entity being deleted; flush any other pending entity
+      if (pendingEntityRef.current?.entity.id === entityId) {
+        if (entityTimerRef.current !== null) {
+          window.clearTimeout(entityTimerRef.current);
+          entityTimerRef.current = null;
+        }
+        pendingEntityRef.current = null;
+      } else {
+        await flushWorldEntity();
+      }
+
+      const currentList = worldEntitiesRef.current;
+      const target = currentList.find((e) => e.id === entityId);
+      if (!target) return;
+
+      const now = new Date().toISOString();
+      const updatedChildren: WorldEntity[] = [];
+      const remaining = currentList
+        .filter((e) => e.id !== entityId)
+        .map((e) => {
+          if (e.parentId === entityId) {
+            const unlinked: WorldEntity = {
+              ...e,
+              parentId: null,
+              version: Math.max(1, e.version) + 1,
+              updatedAt: now,
+            };
+            updatedChildren.push(unlinked);
+            return unlinked;
+          }
+          return e;
+        });
+
+      // Identify all relations referencing this entity so zero dangling refs remain
+      const orphanedRelations = worldRelationsRef.current.filter(
+        (r) => r.sourceEntityId === entityId || r.targetEntityId === entityId
+      );
+      const remainingRelations = worldRelationsRef.current.filter(
+        (r) => r.sourceEntityId !== entityId && r.targetEntityId !== entityId
+      );
+
+      try {
+        setSaveStatus('saving');
+        if (updatedChildren.length > 0) {
+          await adapter.saveAllWorldEntities(proj.id, updatedChildren);
+        }
+        for (const rel of orphanedRelations) {
+          await adapter.deleteWorldRelation(proj.id, rel.id);
+        }
+        await adapter.deleteWorldEntity(proj.id, entityId);
+
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+
+        worldEntitiesRef.current = remaining;
+        persistedEntitiesSnapshotRef.current.delete(entityId);
+        for (const child of updatedChildren) {
+          persistedEntitiesSnapshotRef.current.set(child.id, child);
+        }
+        setWorldEntities(remaining);
+        if (orphanedRelations.length > 0) {
+          worldRelationsRef.current = remainingRelations;
+          setWorldRelations(remainingRelations);
+        }
+        if (activeEntityId === entityId) {
+          setActiveEntityId(null);
+        }
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        const catLabel = getCategoryLabel(
+          target.categoryCode,
+          worldSchemaRef.current
+        );
+        await recordEvent(
+          proj.id,
+          'entity_deleted',
+          `Видалено сутність «${target.name}» (${catLabel})`
+        );
+        pushToast(
+          'info',
+          orphanedRelations.length > 0
+            ? `Сутність «${target.name}» та ${orphanedRelations.length} ${pluralizeUk(
+                orphanedRelations.length,
+                "пов'язаний зв'язок",
+                "пов'язані зв'язки",
+                "пов'язаних зв'язків"
+              )} видалено.`
+            : `Сутність «${target.name}» видалено.`
+        );
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося видалити сутність світу.');
+      }
+    },
+    [activeEntityId, flushWorldEntity, pushToast, recordEvent]
+  );
+
+  // World Schema & Registries Management (Stage 2B)
+  const updateWorldSchema = useCallback(
+    async (
+      updater: (prev: WorldSchema) => WorldSchema,
+      activityMessage?: string
+    ) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const now = new Date().toISOString();
+      const prevSchema = worldSchemaRef.current;
+      const nextSchema: WorldSchema = {
+        ...updater(prevSchema),
+        schemaVersion: 2,
+        updatedAt: now,
+      };
+
+      try {
+        setSaveStatus('saving');
+        worldSchemaRef.current = nextSchema;
+        setWorldSchema(nextSchema);
+        await adapter.saveWorldSchema(proj.id, nextSchema);
+
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        if (activityMessage) {
+          await recordEvent(
+            proj.id,
+            'world_schema_updated',
+            activityMessage,
+            1
+          );
+        }
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка збереження схеми світу: ${err.message}`
+            : 'Не вдалося зберегти зміни схеми світу.'
+        );
+      }
+    },
+    [pushToast, recordEvent]
+  );
+
+  const deleteRegistryItem = useCallback(
+    async (kind: 'races' | 'species', itemId: string) => {
+      await flushWorldEntity();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const prevSchema = worldSchemaRef.current;
+      const target = prevSchema[kind].find((item) => item.id === itemId);
+      if (!target) return;
+
+      const now = new Date().toISOString();
+      const nextSchema: WorldSchema = {
+        ...prevSchema,
+        [kind]: prevSchema[kind].filter((item) => item.id !== itemId),
+        updatedAt: now,
+      };
+
+      const fieldKey = kind === 'races' ? 'raceId' : 'speciesId';
+      const affectedEntities: WorldEntity[] = [];
+      const nextEntities = worldEntitiesRef.current.map((entity) => {
+        if (entity[fieldKey] === itemId) {
+          const updated: WorldEntity = {
+            ...entity,
+            [fieldKey]: null,
+            version: Math.max(1, entity.version) + 1,
+            updatedAt: now,
+          };
+          affectedEntities.push(updated);
+          return updated;
+        }
+        return entity;
+      });
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveWorldSchema(proj.id, nextSchema);
+        if (affectedEntities.length > 0) {
+          await adapter.saveAllWorldEntities(proj.id, affectedEntities);
+        }
+
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+
+        worldSchemaRef.current = nextSchema;
+        setWorldSchema(nextSchema);
+        if (affectedEntities.length > 0) {
+          worldEntitiesRef.current = nextEntities;
+          for (const ent of affectedEntities) {
+            persistedEntitiesSnapshotRef.current.set(ent.id, ent);
+          }
+          setWorldEntities(nextEntities);
+        }
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        const kindLabel = kind === 'races' ? 'расу / народ' : 'вид / породу';
+        await recordEvent(
+          proj.id,
+          'world_schema_updated',
+          `Видалено ${kindLabel} «${target.name}» із довідника`
+        );
+        pushToast('info', `Запис «${target.name}» видалено з довідника.`);
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося видалити запис із довідника.');
+      }
+    },
+    [flushWorldEntity, pushToast, recordEvent]
+  );
+
+  // World Relations CRUD (Stage 3)
+  const openEntityInWorld = useCallback(
+    async (entityId: string) => {
+      await flushAllPending();
+      setActiveEntityId(entityId);
+      setActiveScreen('world');
+    },
+    [flushAllPending]
+  );
+
+  const createWorldRelation = useCallback(
+    async (input: {
+      sourceEntityId: string;
+      targetEntityId: string;
+      relationTypeCode: string;
+      direction: RelationDirection;
+      labelOverride?: string;
+      description: string;
+      sourceChapterId?: string | null;
+      sourceQuote?: string;
+      knowledgePerspectives: KnowledgePerspective[];
+      history: RelationHistoryEntry[];
+    }) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return null;
+
+      if (
+        !input.sourceEntityId ||
+        !input.targetEntityId ||
+        input.sourceEntityId === input.targetEntityId
+      ) {
+        pushToast(
+          'error',
+          'Неможливо створити зв’язок сутності самої із собою.'
+        );
+        return null;
+      }
+
+      const now = new Date().toISOString();
+      const newRelation: WorldRelation = {
+        id: createId('rel'),
+        projectId: proj.id,
+        sourceEntityId: input.sourceEntityId,
+        targetEntityId: input.targetEntityId,
+        relationTypeCode: input.relationTypeCode,
+        direction: input.direction,
+        labelOverride: input.labelOverride?.trim() || undefined,
+        description: input.description.trim(),
+        sourceChapterId: input.sourceChapterId || null,
+        sourceQuote: input.sourceQuote?.trim() || undefined,
+        knowledgePerspectives:
+          input.knowledgePerspectives.length > 0
+            ? input.knowledgePerspectives
+            : ['author'],
+        history: input.history,
+        provenance: 'USER',
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveWorldRelation(proj.id, newRelation);
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+
+        const nextList = [newRelation, ...worldRelationsRef.current];
+        worldRelationsRef.current = nextList;
+        setWorldRelations(nextList);
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        const srcName =
+          worldEntitiesRef.current.find((e) => e.id === newRelation.sourceEntityId)
+            ?.name ?? 'Сутність';
+        const tgtName =
+          worldEntitiesRef.current.find((e) => e.id === newRelation.targetEntityId)
+            ?.name ?? 'Сутність';
+        const relLabel = getRelationDisplayLabel(
+          newRelation,
+          worldSchemaRef.current
+        );
+        const arrow = newRelation.direction === 'bidirectional' ? '↔' : '→';
+        await recordEvent(
+          proj.id,
+          'relation_created',
+          `Створено зв'язок: ${srcName} ${arrow} ${tgtName} (${relLabel})`
+        );
+        pushToast('success', "Зв'язок збережено.");
+        return newRelation;
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Не вдалося створити зв'язок: ${err.message}`
+            : "Не вдалося створити зв'язок."
+        );
+        return null;
+      }
+    },
+    [pushToast, recordEvent]
+  );
+
+  const updateWorldRelation = useCallback(
+    async (
+      relationId: string,
+      patch: {
+        sourceEntityId: string;
+        targetEntityId: string;
+        relationTypeCode: string;
+        direction: RelationDirection;
+        labelOverride?: string;
+        description: string;
+        sourceChapterId?: string | null;
+        sourceQuote?: string;
+        knowledgePerspectives: KnowledgePerspective[];
+        history: RelationHistoryEntry[];
+      }
+    ) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return null;
+
+      const existing = worldRelationsRef.current.find(
+        (r) => r.id === relationId
+      );
+      if (!existing) return null;
+
+      if (
+        !patch.sourceEntityId ||
+        !patch.targetEntityId ||
+        patch.sourceEntityId === patch.targetEntityId
+      ) {
+        pushToast(
+          'error',
+          'Неможливо пов’язати сутність саму із собою.'
+        );
+        return null;
+      }
+
+      const now = new Date().toISOString();
+      const updated: WorldRelation = {
+        ...existing,
+        sourceEntityId: patch.sourceEntityId,
+        targetEntityId: patch.targetEntityId,
+        relationTypeCode: patch.relationTypeCode,
+        direction: patch.direction,
+        labelOverride: patch.labelOverride?.trim() || undefined,
+        description: patch.description.trim(),
+        sourceChapterId: patch.sourceChapterId || null,
+        sourceQuote: patch.sourceQuote?.trim() || undefined,
+        knowledgePerspectives:
+          patch.knowledgePerspectives.length > 0
+            ? patch.knowledgePerspectives
+            : ['author'],
+        history: patch.history,
+        provenance: 'USER',
+        version: Math.max(1, existing.version) + 1,
+        updatedAt: now,
+      };
+
+      const diffEntries = diffWorldRelations(
+        existing,
+        updated,
+        worldEntitiesRef.current,
+        worldSchemaRef.current,
+        'USER',
+        now
+      );
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveWorldRelation(proj.id, updated);
+        if (diffEntries.length > 0) {
+          await adapter.appendChangelogEntries(proj.id, diffEntries);
+          const nextChangelog = [...diffEntries, ...changelogRef.current];
+          changelogRef.current = nextChangelog;
+          setChangelog(nextChangelog);
+        }
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+
+        const nextList = worldRelationsRef.current.map((r) =>
+          r.id === relationId ? updated : r
+        );
+        worldRelationsRef.current = nextList;
+        setWorldRelations(nextList);
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+        pushToast('success', "Зміни зв'язку збережено.");
+        return updated;
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Не вдалося оновити зв'язок: ${err.message}`
+            : "Не вдалося оновити зв'язок."
+        );
+        return null;
+      }
+    },
+    [pushToast]
+  );
+
+  const deleteWorldRelation = useCallback(
+    async (relationId: string) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const target = worldRelationsRef.current.find((r) => r.id === relationId);
+      if (!target) return;
+
+      const now = new Date().toISOString();
+      try {
+        setSaveStatus('saving');
+        await adapter.deleteWorldRelation(proj.id, relationId);
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+
+        const nextList = worldRelationsRef.current.filter(
+          (r) => r.id !== relationId
+        );
+        worldRelationsRef.current = nextList;
+        setWorldRelations(nextList);
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        const srcName =
+          worldEntitiesRef.current.find((e) => e.id === target.sourceEntityId)
+            ?.name ?? 'Сутність';
+        const tgtName =
+          worldEntitiesRef.current.find((e) => e.id === target.targetEntityId)
+            ?.name ?? 'Сутність';
+        const relLabel = getRelationDisplayLabel(
+          target,
+          worldSchemaRef.current
+        );
+        await recordEvent(
+          proj.id,
+          'relation_deleted',
+          `Видалено зв'язок: ${srcName} — ${tgtName} (${relLabel})`
+        );
+        pushToast('info', "Зв'язок видалено.");
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', "Не вдалося видалити зв'язок.");
+      }
+    },
+    [pushToast, recordEvent]
+  );
+
+  // ============================================================================
+  // Stage 4: Single-Field Changelog Rollback
+  // ============================================================================
+  const rollbackChangelogEntry = useCallback(
+    async (entryId: string): Promise<boolean> => {
+      await flushWorldEntity();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return false;
+
+      const entry = changelogRef.current.find((c) => c.id === entryId);
+      if (!entry) {
+        pushToast('warning', 'Запис історії змін не знайдено.');
+        return false;
+      }
+
+      const now = new Date().toISOString();
+
+      if (entry.targetType === 'entity') {
+        const target = worldEntitiesRef.current.find(
+          (e) => e.id === entry.targetId
+        );
+        if (!target) {
+          pushToast(
+            'warning',
+            'Неможливо відкотити поле: цільову сутність уже видалено.'
+          );
+          return false;
+        }
+
+        const { updated, previousValue, previousProvenance } =
+          applyEntityFieldRollback(target, entry, now);
+
+        const rollbackLog: ChangelogEntry = {
+          id: createId('chg'),
+          projectId: proj.id,
+          timestamp: now,
+          targetType: 'entity',
+          targetId: updated.id,
+          targetLabel: updated.name,
+          fieldKey: entry.fieldKey,
+          fieldLabel: entry.fieldLabel,
+          oldValue: previousValue,
+          newValue: entry.oldValue,
+          oldProvenance: previousProvenance,
+          newProvenance: entry.oldProvenance ?? 'USER',
+          actor: 'ROLLBACK',
+        };
+
+        try {
+          setSaveStatus('saving');
+          await adapter.saveWorldEntity(proj.id, updated);
+          await adapter.appendChangelogEntries(proj.id, [rollbackLog]);
+          const updatedProj: BookProject = { ...proj, updatedAt: now };
+          await adapter.saveProject(updatedProj);
+
+          persistedEntitiesSnapshotRef.current.set(updated.id, updated);
+          const nextEntities = worldEntitiesRef.current.map((e) =>
+            e.id === updated.id ? updated : e
+          );
+          worldEntitiesRef.current = nextEntities;
+          setWorldEntities(nextEntities);
+
+          const nextChangelog = [rollbackLog, ...changelogRef.current];
+          changelogRef.current = nextChangelog;
+          setChangelog(nextChangelog);
+
+          setActiveProject(updatedProj);
+          setProjects((prev) =>
+            prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+          );
+          setLastSavedAt(now);
+          setSaveStatus('saved');
+
+          await recordEvent(
+            proj.id,
+            'changelog_rollback',
+            `Відкочено поле «${entry.fieldLabel}» сутності «${updated.name}»`
+          );
+          pushToast('success', `Поле «${entry.fieldLabel}» відновлено.`);
+          return true;
+        } catch {
+          setSaveStatus('error');
+          pushToast('error', 'Не вдалося виконати відкат поля сутності.');
+          return false;
+        }
+      }
+
+      // Relation rollback
+      const targetRel = worldRelationsRef.current.find(
+        (r) => r.id === entry.targetId
+      );
+      if (!targetRel) {
+        pushToast(
+          'warning',
+          'Неможливо відкотити поле: цільовий зв’язок уже видалено.'
+        );
+        return false;
+      }
+
+      const { updated, previousValue, previousProvenance } =
+        applyRelationFieldRollback(targetRel, entry, now);
+
+      const rollbackLog: ChangelogEntry = {
+        id: createId('chg'),
+        projectId: proj.id,
+        timestamp: now,
+        targetType: 'relation',
+        targetId: updated.id,
+        targetLabel: buildRelationTargetLabel(
+          updated,
+          worldEntitiesRef.current,
+          worldSchemaRef.current
+        ),
+        fieldKey: entry.fieldKey,
+        fieldLabel: entry.fieldLabel,
+        oldValue: previousValue,
+        newValue: entry.oldValue,
+        oldProvenance: previousProvenance,
+        newProvenance: entry.oldProvenance ?? updated.provenance,
+        actor: 'ROLLBACK',
+      };
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveWorldRelation(proj.id, updated);
+        await adapter.appendChangelogEntries(proj.id, [rollbackLog]);
+        const updatedProj: BookProject = { ...proj, updatedAt: now };
+        await adapter.saveProject(updatedProj);
+
+        const nextRelations = worldRelationsRef.current.map((r) =>
+          r.id === updated.id ? updated : r
+        );
+        worldRelationsRef.current = nextRelations;
+        setWorldRelations(nextRelations);
+
+        const nextChangelog = [rollbackLog, ...changelogRef.current];
+        changelogRef.current = nextChangelog;
+        setChangelog(nextChangelog);
+
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        await recordEvent(
+          proj.id,
+          'changelog_rollback',
+          `Відкочено поле «${entry.fieldLabel}» зв’язку «${rollbackLog.targetLabel}»`
+        );
+        pushToast('success', `Поле «${entry.fieldLabel}» відновлено.`);
+        return true;
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося виконати відкат поля зв’язку.');
+        return false;
+      }
+    },
+    [flushWorldEntity, pushToast, recordEvent]
+  );
+
+  // ============================================================================
+  // Stage 4: Fragment-Anchored Manuscript Notes (Strictly Detached from .md)
+  // ============================================================================
+  const createFragmentNote = useCallback(
+    async (
+      chapterId: string,
+      startOffset: number,
+      endOffset: number,
+      noteText: string
+    ) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return null;
+
+      const content = chapterContentRef.current;
+      const created = createFragmentNoteFromSelection({
+        projectId: proj.id,
+        chapterId,
+        content,
+        startOffset,
+        endOffset,
+        noteText,
+      });
+      if (!created) {
+        pushToast(
+          'warning',
+          'Виділіть непорожній фрагмент тексту та введіть текст нотатки.'
+        );
+        return null;
+      }
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveFragmentNote(proj.id, created);
+        const nextList = [...fragmentNotesRef.current, created].sort(
+          (a, b) =>
+            a.startOffset - b.startOffset ||
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        );
+        fragmentNotesRef.current = nextList;
+        setFragmentNotes(nextList);
+        setLastSavedAt(created.updatedAt);
+        setSaveStatus('saved');
+        pushToast('success', 'Фрагментну нотатку збережено.');
+        return created;
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося зберегти фрагментну нотатку.');
+        return null;
+      }
+    },
+    [pushToast]
+  );
+
+  const updateFragmentNoteText = useCallback(
+    async (noteId: string, noteText: string) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const existing = fragmentNotesRef.current.find((n) => n.id === noteId);
+      if (!existing) return;
+
+      const trimmed = noteText.trim();
+      if (!trimmed) {
+        pushToast('warning', 'Текст нотатки не може бути порожнім.');
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const updated: FragmentNote = {
+        ...existing,
+        noteText: trimmed,
+        updatedAt: now,
+      };
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveFragmentNote(proj.id, updated);
+        const nextList = fragmentNotesRef.current.map((n) =>
+          n.id === noteId ? updated : n
+        );
+        fragmentNotesRef.current = nextList;
+        setFragmentNotes(nextList);
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося оновити фрагментну нотатку.');
+      }
+    },
+    [pushToast]
+  );
+
+  const reanchorFragmentNote = useCallback(
+    async (noteId: string, startOffset: number, endOffset: number) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return false;
+
+      const existing = fragmentNotesRef.current.find((n) => n.id === noteId);
+      if (!existing) return false;
+
+      const reanchored = reanchorFragmentNoteToSelection(
+        existing,
+        chapterContentRef.current,
+        startOffset,
+        endOffset
+      );
+      if (!reanchored) {
+        pushToast(
+          'warning',
+          'Спочатку виділіть фрагмент тексту в редакторі для переприв’язки.'
+        );
+        return false;
+      }
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveFragmentNote(proj.id, reanchored);
+        const nextList = fragmentNotesRef.current
+          .map((n) => (n.id === noteId ? reanchored : n))
+          .sort(
+            (a, b) =>
+              a.startOffset - b.startOffset ||
+              new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          );
+        fragmentNotesRef.current = nextList;
+        setFragmentNotes(nextList);
+        setLastSavedAt(reanchored.updatedAt);
+        setSaveStatus('saved');
+        pushToast('success', 'Нотатку переприв’язано до виділеного фрагмента.');
+        return true;
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося переприв’язати нотатку.');
+        return false;
+      }
+    },
+    [pushToast]
+  );
+
+  const deleteFragmentNote = useCallback(
+    async (noteId: string) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      try {
+        setSaveStatus('saving');
+        await adapter.deleteFragmentNote(proj.id, noteId);
+        const nextList = fragmentNotesRef.current.filter((n) => n.id !== noteId);
+        fragmentNotesRef.current = nextList;
+        setFragmentNotes(nextList);
+        setSaveStatus('saved');
+        pushToast('info', 'Фрагментну нотатку видалено.');
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося видалити фрагментну нотатку.');
+      }
+    },
+    [pushToast]
+  );
+
   const activeNote = activeChapterId
     ? chapterNotesMap[activeChapterId] ?? null
     : null;
@@ -1362,9 +2748,16 @@ export function useStudioStore() {
     chapterNote: activeNote?.content ?? '',
     noteUpdatedAt: activeNote?.updatedAt ?? null,
     activityEvents,
+    worldSchema,
+    worldEntities,
+    worldRelations,
+    changelog,
+    fragmentNotes,
+    activeEntityId,
     saveStatus,
     lastSavedAt,
     toasts,
+    pushToast,
     dismissToast,
     updateSettings,
     toggleTheme,
@@ -1376,6 +2769,7 @@ export function useStudioStore() {
     deleteProject,
     selectChapter,
     openChapterInEditor,
+    openEntityInWorld,
     handleChapterContentChange,
     flushChapterContent,
     handleChapterNoteChange,
@@ -1390,6 +2784,21 @@ export function useStudioStore() {
     moveChapterOrder,
     moveChapterToPart,
     deleteChapter,
+    selectWorldEntity,
+    createWorldEntity,
+    updateWorldEntity,
+    flushWorldEntity,
+    deleteWorldEntity,
+    updateWorldSchema,
+    deleteRegistryItem,
+    createWorldRelation,
+    updateWorldRelation,
+    deleteWorldRelation,
+    rollbackChangelogEntry,
+    createFragmentNote,
+    updateFragmentNoteText,
+    reanchorFragmentNote,
+    deleteFragmentNote,
     importMarkdownChapters,
     exportJsonBackup,
     importJsonBackupFile,

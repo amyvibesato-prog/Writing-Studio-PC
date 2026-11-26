@@ -6,6 +6,8 @@ import { CreateProjectModal, MdImportModal } from './components/Modals';
 import { WelcomeView } from './views/WelcomeView';
 import { DashboardView } from './views/DashboardView';
 import { ManuscriptView } from './views/ManuscriptView';
+import { WorldView } from './views/WorldView';
+import { RelationsView } from './views/RelationsView';
 import { PlaceholderView } from './views/PlaceholderView';
 import { SettingsView } from './views/SettingsView';
 
@@ -35,6 +37,9 @@ export default function App() {
   };
 
   const handleNavigate = (screen: typeof store.activeScreen) => {
+    if (store.activeScreen === 'world' && screen !== 'world') {
+      void store.flushWorldEntity();
+    }
     if (screen !== 'manuscript') {
       setFocusMode(false);
     }
@@ -89,6 +94,8 @@ export default function App() {
               compactRail={false}
               collapsed={sidebarCollapsed}
               onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+              worldEntitiesCount={store.worldEntities.length}
+              worldRelationsCount={store.worldRelations.length}
             />
           )}
 
@@ -99,6 +106,11 @@ export default function App() {
               structure={store.structure}
               chaptersMeta={store.chaptersMeta}
               activityEvents={store.activityEvents}
+              worldEntitiesCount={store.worldEntities.length}
+              worldCategoriesCount={
+                store.worldSchema.categories.filter((c) => !c.archived).length
+              }
+              worldRelationsCount={store.worldRelations.length}
               theme={store.settings.theme}
               onToggleTheme={store.toggleTheme}
               onNavigate={handleNavigate}
@@ -121,17 +133,30 @@ export default function App() {
               chapterContent={store.chapterContent}
               chapterNote={store.chapterNote}
               noteUpdatedAt={store.noteUpdatedAt}
+              fragmentNotes={store.fragmentNotes}
               settings={store.settings}
               storageLabel={store.storageLabel}
               saveStatus={store.saveStatus}
               lastSavedAt={store.lastSavedAt}
+              worldSchema={store.worldSchema}
+              worldEntities={store.worldEntities}
+              worldRelations={store.worldRelations}
+              worldEntitiesCount={store.worldEntities.length}
               focusMode={focusMode}
               onSetFocusMode={setFocusMode}
               onSelectProject={(id) => void store.selectProject(id)}
               onCreateProject={() => setCreateProjectModalOpen(true)}
               onRestoreJson={triggerJsonImport}
               onNavigate={handleNavigate}
+              onOpenEntityInWorld={(id) => void store.openEntityInWorld(id)}
+              onCreateRelation={(payload) =>
+                void store.createWorldRelation(payload)
+              }
+              onUpdateRelation={(id, payload) =>
+                void store.updateWorldRelation(id, payload)
+              }
               onToggleTheme={store.toggleTheme}
+              onUpdateSettings={(partial) => void store.updateSettings(partial)}
               onSelectChapter={(id) => void store.selectChapter(id)}
               onChapterContentChange={store.handleChapterContentChange}
               onFlushChapterContent={() => void store.flushChapterContent()}
@@ -143,6 +168,10 @@ export default function App() {
               }
               onChapterNoteChange={store.handleChapterNoteChange}
               onFlushChapterNote={() => void store.flushChapterNote()}
+              onCreateFragmentNote={store.createFragmentNote}
+              onUpdateFragmentNoteText={store.updateFragmentNoteText}
+              onReanchorFragmentNote={store.reanchorFragmentNote}
+              onDeleteFragmentNote={store.deleteFragmentNote}
               onCreatePart={(title) => void store.createPart(title)}
               onRenamePart={(partId, title) =>
                 void store.renamePart(partId, title)
@@ -165,20 +194,74 @@ export default function App() {
             />
           )}
 
-          {(store.activeScreen === 'world' ||
-            store.activeScreen === 'relations' ||
-            store.activeScreen === 'analysis') && (
-            <PlaceholderView
-              screen={store.activeScreen}
+          {store.activeScreen === 'world' && (
+            <WorldView
+              worldSchema={store.worldSchema}
+              worldEntities={store.worldEntities}
+              worldRelations={store.worldRelations}
+              chaptersMeta={store.chaptersMeta}
+              changelog={store.changelog}
+              activeEntityId={store.activeEntityId}
+              saveStatus={store.saveStatus}
+              theme={store.settings.theme}
+              onToggleTheme={store.toggleTheme}
               onNavigate={handleNavigate}
-              onOpenMdImport={
-                store.activeScreen === 'analysis'
-                  ? () => {
-                      setMdImportNewBook(false);
-                      setMdImportModalOpen(true);
-                    }
-                  : undefined
+              onSelectEntity={(id) => void store.selectWorldEntity(id)}
+              onCreateEntity={(opts) => void store.createWorldEntity(opts)}
+              onUpdateEntity={store.updateWorldEntity}
+              onFlushEntity={() => void store.flushWorldEntity()}
+              onDeleteEntity={(id) => void store.deleteWorldEntity(id)}
+              onUpdateSchema={(updater, msg) =>
+                void store.updateWorldSchema(updater, msg)
               }
+              onDeleteRegistryItem={(kind, itemId) =>
+                void store.deleteRegistryItem(kind, itemId)
+              }
+              onCreateRelation={(payload) =>
+                void store.createWorldRelation(payload)
+              }
+              onUpdateRelation={(id, payload) =>
+                void store.updateWorldRelation(id, payload)
+              }
+              onDeleteRelation={(id) => void store.deleteWorldRelation(id)}
+              onRollbackChangelog={store.rollbackChangelogEntry}
+              onOpenChapter={(id) => void store.openChapterInEditor(id)}
+              onImageError={(msg) => store.pushToast('error', msg)}
+            />
+          )}
+
+          {store.activeScreen === 'relations' && (
+            <RelationsView
+              worldSchema={store.worldSchema}
+              worldEntities={store.worldEntities}
+              worldRelations={store.worldRelations}
+              chaptersMeta={store.chaptersMeta}
+              theme={store.settings.theme}
+              onToggleTheme={store.toggleTheme}
+              onNavigate={handleNavigate}
+              onOpenEntityInWorld={(id) => void store.openEntityInWorld(id)}
+              onOpenChapter={(id) => void store.openChapterInEditor(id)}
+              onUpdateSchema={(updater, msg) =>
+                void store.updateWorldSchema(updater, msg)
+              }
+              onCreateRelation={(payload) =>
+                void store.createWorldRelation(payload)
+              }
+              onUpdateRelation={(id, payload) =>
+                void store.updateWorldRelation(id, payload)
+              }
+              onDeleteRelation={(id) => void store.deleteWorldRelation(id)}
+            />
+          )}
+
+          {store.activeScreen === 'analysis' && (
+            <PlaceholderView
+              screen="analysis"
+              onNavigate={handleNavigate}
+              onOpenMdImport={() => {
+                setMdImportNewBook(false);
+                setMdImportModalOpen(true);
+              }}
             />
           )}
 
@@ -189,7 +272,13 @@ export default function App() {
               storageMode={store.storageMode}
               storageLabel={store.storageLabel}
               folderName={store.folderName}
+              changelog={store.changelog}
+              worldSchema={store.worldSchema}
+              worldEntities={store.worldEntities}
+              chaptersMeta={store.chaptersMeta}
+              onRollbackChangelog={store.rollbackChangelogEntry}
               onUpdateSettings={(partial) => void store.updateSettings(partial)}
+              onNotifyWarning={(msg) => store.pushToast('warning', msg)}
               onConnectLocalFolder={() => void store.connectLocalFolder()}
               onSwitchToIndexedDb={() => void store.switchToIndexedDb()}
               onExportJson={() => void store.exportJsonBackup()}

@@ -28,6 +28,8 @@ interface SidebarProps {
   compactRail: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  worldEntitiesCount?: number;
+  worldRelationsCount?: number;
 }
 
 interface NavItem {
@@ -77,6 +79,8 @@ export function Sidebar({
   compactRail,
   collapsed,
   onToggleCollapse,
+  worldEntitiesCount = 0,
+  worldRelationsCount = 0,
 }: SidebarProps) {
   const isRail = compactRail || collapsed;
 
@@ -179,7 +183,7 @@ export function Sidebar({
               onClick={onToggleCollapse}
               title="Згорнути бічну панель"
               aria-label="Згорнути бічну панель"
-              className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+              className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <PanelLeftClose className="w-4 h-4" />
             </button>
@@ -211,6 +215,12 @@ export function Sidebar({
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             const active = activeScreen === item.id;
+            const displayCount =
+              item.id === 'world'
+                ? worldEntitiesCount
+                : item.id === 'relations'
+                ? worldRelationsCount
+                : item.count;
             return (
               <button
                 key={item.id}
@@ -233,9 +243,9 @@ export function Sidebar({
                 <span className="font-display text-[17px] font-medium tracking-wide truncate">
                   {item.label}
                 </span>
-                {typeof item.count === 'number' && (
+                {typeof displayCount === 'number' && (
                   <span className="text-xs text-[var(--text-muted)] tabular-nums ml-auto">
-                    ({item.count})
+                    ({displayCount})
                   </span>
                 )}
               </button>

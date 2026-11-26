@@ -1,16 +1,11 @@
 import React from 'react';
 import { ArrowLeft, FileUp } from 'lucide-react';
 import type { ActiveScreen } from '../types/models';
-import {
-  ArmillaryGlobeIcon,
-  BrainIcon,
-  InterlockingRingsIcon,
-  OrnamentalDivider,
-} from '../components/Icons';
+import { BrainIcon, OrnamentalDivider } from '../components/Icons';
 import { OrnateCard } from '../components/OrnateCard';
 
 interface PlaceholderViewProps {
-  screen: 'world' | 'relations' | 'analysis';
+  screen: 'analysis';
   onNavigate: (screen: ActiveScreen) => void;
   onOpenMdImport?: () => void;
 }
@@ -24,20 +19,6 @@ const PLACEHOLDER_META: Record<
     icon: React.ComponentType<{ className?: string }>;
   }
 > = {
-  world: {
-    title: 'Світ',
-    stageLabel: 'Заплановано для Етапу 2',
-    description:
-      'Тут буде розташована офлайн-енциклопедія світу з 11 категоріями сутностей (персонажі, локації, артефакти, події тощо). На Етапі 1 цей розділ є заглушкою.',
-    icon: ArmillaryGlobeIcon,
-  },
-  relations: {
-    title: "Зв'язки",
-    stageLabel: 'Заплановано для Етапу 3',
-    description:
-      'Тут буде редактор зв’язків між сутностями світу та подіями рукопису. На Етапі 1 цей розділ є заглушкою.',
-    icon: InterlockingRingsIcon,
-  },
   analysis: {
     title: 'Аналіз AI',
     stageLabel: 'Заплановано для Етапу 5',
