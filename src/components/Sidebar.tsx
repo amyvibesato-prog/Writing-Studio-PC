@@ -163,12 +163,14 @@ export function Sidebar({
           <button
             type="button"
             onClick={openMonobankSupportJar}
-            title="Підтримати автора (Моно-банка)"
+            title="Підтримати автора"
             aria-label="Підтримати автора"
-            className="w-full flex flex-col items-center justify-center gap-1 py-2 px-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            className="w-full flex flex-col items-center justify-center gap-1 py-2 px-0.5 text-[10px] tracking-[-0.02em] text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <Heart className="w-4 h-4 text-[var(--gold-primary)]/80" />
-            <span className="truncate max-w-[68px] leading-tight">Банка</span>
+            <span className="max-w-[70px] whitespace-nowrap truncate leading-tight">
+              Підтримати
+            </span>
           </button>
 
           <button
