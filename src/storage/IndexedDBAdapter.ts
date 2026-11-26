@@ -1,7 +1,11 @@
 import {
   createDefaultWorldSchema,
   DEFAULT_EDITOR_SETTINGS,
+  normalizeAiPermissions,
   type ActivityEvent,
+  type AiExportRecord,
+  type AiImportSession,
+  type AiProposal,
   type BookProject,
   type ChangelogEntry,
   type ChapterContent,
@@ -21,7 +25,7 @@ import { normalizeEditorSettings } from '../utils/hotkeyUtils';
 import type { StorageAdapter } from './StorageAdapter';
 
 const DB_NAME = 'writing-studio-pc-db';
-const DB_VERSION = 4;
+const DB_VERSION = 6;
 
 const STORES = {
   projects: 'projects',
@@ -35,6 +39,9 @@ const STORES = {
   changelog: 'changelog',
   fragmentNotes: 'fragmentNotes',
   activityEvents: 'activityEvents',
+  aiExports: 'aiExports',
+  aiImports: 'aiImports',
+  aiProposals: 'aiProposals',
   appState: 'appState',
 } as const;
 
@@ -175,6 +182,24 @@ export class IndexedDBAdapter implements StorageAdapter {
           });
           store.createIndex('by_project', 'projectId', { unique: false });
         }
+        if (!db.objectStoreNames.contains(STORES.aiExports)) {
+          const store = db.createObjectStore(STORES.aiExports, {
+            keyPath: 'export_id',
+          });
+          store.createIndex('by_project', 'project_id', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORES.aiImports)) {
+          const store = db.createObjectStore(STORES.aiImports, {
+            keyPath: 'import_id',
+          });
+          store.createIndex('by_project', 'project_id', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORES.aiProposals)) {
+          const store = db.createObjectStore(STORES.aiProposals, {
+            keyPath: 'id',
+          });
+          store.createIndex('by_project', 'projectId', { unique: false });
+        }
         if (!db.objectStoreNames.contains(STORES.appState)) {
           db.createObjectStore(STORES.appState, { keyPath: 'key' });
         }
@@ -199,9 +224,16 @@ export class IndexedDBAdapter implements StorageAdapter {
     const all = await requestToPromise<BookProject[]>(
       tx.objectStore(STORES.projects).getAll()
     );
-    return all.sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-    );
+    return all
+      .map((p) => ({
+        ...p,
+        aiPermissions: p.aiPermissions
+          ? normalizeAiPermissions(p.aiPermissions)
+          : undefined,
+      }))
+      .sort(
+        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+      );
   }
 
   async getProject(projectId: string): Promise<BookProject | null> {
@@ -210,7 +242,13 @@ export class IndexedDBAdapter implements StorageAdapter {
     const result = await requestToPromise<BookProject | undefined>(
       tx.objectStore(STORES.projects).get(projectId)
     );
-    return result ?? null;
+    if (!result) return null;
+    return {
+      ...result,
+      aiPermissions: result.aiPermissions
+        ? normalizeAiPermissions(result.aiPermissions)
+        : undefined,
+    };
   }
 
   async saveProject(project: BookProject): Promise<void> {
@@ -235,6 +273,9 @@ export class IndexedDBAdapter implements StorageAdapter {
         STORES.changelog,
         STORES.fragmentNotes,
         STORES.activityEvents,
+        STORES.aiExports,
+        STORES.aiImports,
+        STORES.aiProposals,
       ],
       'readwrite'
     );
@@ -252,6 +293,9 @@ export class IndexedDBAdapter implements StorageAdapter {
       STORES.changelog,
       STORES.fragmentNotes,
       STORES.activityEvents,
+      STORES.aiExports,
+      STORES.aiImports,
+      STORES.aiProposals,
     ] as const;
 
     for (const storeName of indexedStores) {
@@ -678,6 +722,110 @@ export class IndexedDBAdapter implements StorageAdapter {
     await txDone(tx);
   }
 
+  async listAiExports(projectId: string): Promise<AiExportRecord[]> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.aiExports, 'readonly');
+    const index = tx.objectStore(STORES.aiExports).index('by_project');
+    const records = await requestToPromise<AiExportRecord[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    return records.sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  async saveAiExport(
+    projectId: string,
+    record: AiExportRecord
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.aiExports, 'readwrite');
+    const store = tx.objectStore(STORES.aiExports);
+    const existing = await requestToPromise<AiExportRecord | undefined>(
+      store.get(record.export_id)
+    );
+    if (existing) {
+      throw new Error(
+        `Запис експорту ${record.export_id} уже зафіксовано і не підлягає перезапису.`
+      );
+    }
+    store.add({ ...record, project_id: projectId });
+    await txDone(tx);
+  }
+
+  async listAiImports(projectId: string): Promise<AiImportSession[]> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.aiImports, 'readonly');
+    const index = tx.objectStore(STORES.aiImports).index('by_project');
+    const records = await requestToPromise<AiImportSession[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    return records.sort(
+      (a, b) =>
+        new Date(b.imported_at).getTime() - new Date(a.imported_at).getTime()
+    );
+  }
+
+  async saveAiImport(
+    projectId: string,
+    session: AiImportSession
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.aiImports, 'readwrite');
+    tx.objectStore(STORES.aiImports).put({ ...session, project_id: projectId });
+    await txDone(tx);
+  }
+
+  async listAiProposals(projectId: string): Promise<AiProposal[]> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.aiProposals, 'readonly');
+    const index = tx.objectStore(STORES.aiProposals).index('by_project');
+    const records = await requestToPromise<AiProposal[]>(
+      index.getAll(IDBKeyRange.only(projectId))
+    );
+    return records.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  async saveAiProposal(projectId: string, proposal: AiProposal): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.aiProposals, 'readwrite');
+    tx.objectStore(STORES.aiProposals).put({ ...proposal, projectId });
+    await txDone(tx);
+  }
+
+  async saveAllAiProposals(
+    projectId: string,
+    proposals: AiProposal[]
+  ): Promise<void> {
+    if (proposals.length === 0) return;
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.aiProposals, 'readwrite');
+    const store = tx.objectStore(STORES.aiProposals);
+    for (const proposal of proposals) {
+      store.put({ ...proposal, projectId });
+    }
+    await txDone(tx);
+  }
+
+  async saveAiImportBackup(
+    projectId: string,
+    importId: string,
+    kind: 'pre' | 'post',
+    snapshot: ProjectSnapshot
+  ): Promise<void> {
+    const db = await this.ensureDb();
+    const tx = db.transaction(STORES.appState, 'readwrite');
+    tx.objectStore(STORES.appState).put({
+      key: `ai_backup::${projectId}::${importId}::${kind}`,
+      value: snapshot,
+    });
+    await txDone(tx);
+  }
+
   async getSettings(): Promise<EditorSettings> {
     const db = await this.ensureDb();
     const tx = db.transaction(STORES.appState, 'readonly');
@@ -731,6 +879,9 @@ export class IndexedDBAdapter implements StorageAdapter {
       worldRelations,
       changelog,
       fragmentNotes,
+      aiExports,
+      aiImports,
+      aiProposals,
     ] = await Promise.all([
       this.getStructure(projectId),
       this.listChaptersMeta(projectId),
@@ -741,6 +892,9 @@ export class IndexedDBAdapter implements StorageAdapter {
       this.listWorldRelations(projectId),
       this.listChangelog(projectId),
       this.listFragmentNotes(projectId),
+      this.listAiExports(projectId),
+      this.listAiImports(projectId),
+      this.listAiProposals(projectId),
     ]);
 
     const chaptersContent: Record<string, string> = {};
@@ -764,6 +918,9 @@ export class IndexedDBAdapter implements StorageAdapter {
       worldRelations,
       changelog,
       fragmentNotes,
+      aiExports,
+      aiImports,
+      aiProposals,
     };
   }
 
@@ -828,6 +985,48 @@ export class IndexedDBAdapter implements StorageAdapter {
         importedProject.id,
         snapshot.fragmentNotes.map((note) => ({
           ...note,
+          projectId: importedProject.id,
+        }))
+      );
+    }
+    const exportIdMap = new Map<string, string>();
+    if (snapshot.aiExports && snapshot.aiExports.length > 0) {
+      for (const exp of snapshot.aiExports) {
+        const nextExportId = existing ? createId('exp') : exp.export_id;
+        exportIdMap.set(exp.export_id, nextExportId);
+        const exportRecord: AiExportRecord = {
+          ...exp,
+          export_id: nextExportId,
+          project_id: importedProject.id,
+        };
+        try {
+          await this.saveAiExport(importedProject.id, exportRecord);
+        } catch {
+          // If export_id somehow collided on same-id re-import, keep existing immutable record
+        }
+      }
+    }
+    const importIdMap = new Map<string, string>();
+    if (snapshot.aiImports && snapshot.aiImports.length > 0) {
+      for (const imp of snapshot.aiImports) {
+        const nextImportId = existing ? createId('imp') : imp.import_id;
+        importIdMap.set(imp.import_id, nextImportId);
+        await this.saveAiImport(importedProject.id, {
+          ...imp,
+          import_id: nextImportId,
+          export_id: exportIdMap.get(imp.export_id) ?? imp.export_id,
+          project_id: importedProject.id,
+        });
+      }
+    }
+    if (snapshot.aiProposals && snapshot.aiProposals.length > 0) {
+      await this.saveAllAiProposals(
+        importedProject.id,
+        snapshot.aiProposals.map((prop) => ({
+          ...prop,
+          id: existing ? createId('aiprop') : prop.id,
+          importId: importIdMap.get(prop.importId) ?? prop.importId,
+          exportId: exportIdMap.get(prop.exportId) ?? prop.exportId,
           projectId: importedProject.id,
         }))
       );

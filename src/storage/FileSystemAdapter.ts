@@ -1,7 +1,12 @@
 import {
   createDefaultWorldSchema,
   DEFAULT_EDITOR_SETTINGS,
+  normalizeAiPermissions,
   type ActivityEvent,
+  type AiExportRecord,
+  type AiImportSession,
+  type AiImportSessionFile,
+  type AiProposal,
   type BookProject,
   type ChangelogEntry,
   type ChapterContent,
@@ -194,12 +199,26 @@ export class FileSystemAdapter implements StorageAdapter {
     const project = await readJsonFile<BookProject>(this.root, 'project.json');
     if (!project) return [];
     this.cachedProjectId = project.id;
-    return [project];
+    return [
+      {
+        ...project,
+        aiPermissions: project.aiPermissions
+          ? normalizeAiPermissions(project.aiPermissions)
+          : undefined,
+      },
+    ];
   }
 
   async getProject(projectId: string): Promise<BookProject | null> {
     const project = await readJsonFile<BookProject>(this.root, 'project.json');
-    if (project && project.id === projectId) return project;
+    if (project && project.id === projectId) {
+      return {
+        ...project,
+        aiPermissions: project.aiPermissions
+          ? normalizeAiPermissions(project.aiPermissions)
+          : undefined,
+      };
+    }
     return null;
   }
 
@@ -231,6 +250,11 @@ export class FileSystemAdapter implements StorageAdapter {
     }
     try {
       await this.root.removeEntry('history', { recursive: true });
+    } catch {
+      // Ignore if already absent
+    }
+    try {
+      await this.root.removeEntry('ai', { recursive: true });
     } catch {
       // Ignore if already absent
     }
@@ -664,6 +688,190 @@ export class FileSystemAdapter implements StorageAdapter {
     await writeJsonFile(activityDir, 'events.json', events.slice(0, 200));
   }
 
+  async listAiExports(projectId: string): Promise<AiExportRecord[]> {
+    try {
+      const aiDir = await this.root.getDirectoryHandle('ai');
+      const exportsDir = await aiDir.getDirectoryHandle('exports');
+      const records: AiExportRecord[] = [];
+      const dirIterator = exportsDir as unknown as {
+        values?: () => AsyncIterable<FileSystemHandle>;
+      };
+      if (typeof dirIterator.values === 'function') {
+        for await (const handle of dirIterator.values()) {
+          if (handle.kind === 'file' && handle.name.endsWith('.json')) {
+            const data = await readJsonFile<AiExportRecord>(
+              exportsDir,
+              handle.name
+            );
+            if (
+              data &&
+              typeof data.export_id === 'string' &&
+              data.project_id === projectId
+            ) {
+              records.push(data);
+            }
+          }
+        }
+      }
+      return records.sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  async saveAiExport(
+    projectId: string,
+    record: AiExportRecord
+  ): Promise<void> {
+    const exportsDir = await this.getSubDir('ai', 'exports');
+    const fileName = `${sanitizeFileSegment(record.export_id)}.json`;
+    try {
+      await exportsDir.getFileHandle(fileName);
+      throw new Error(
+        `Файл реєстру ${fileName} уже існує і не може бути перезаписаним.`
+      );
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message.includes('не може бути перезаписаним')
+      ) {
+        throw err;
+      }
+      // File does not exist yet — safe to create immutable record
+    }
+    await writeJsonFile(exportsDir, fileName, {
+      ...record,
+      project_id: projectId,
+    });
+  }
+
+  private async readImportSessionFiles(
+    projectId: string
+  ): Promise<AiImportSessionFile[]> {
+    try {
+      const aiDir = await this.root.getDirectoryHandle('ai');
+      const importsDir = await aiDir.getDirectoryHandle('imports');
+      const items: AiImportSessionFile[] = [];
+      const dirIterator = importsDir as unknown as {
+        values?: () => AsyncIterable<FileSystemHandle>;
+      };
+      if (typeof dirIterator.values === 'function') {
+        for await (const handle of dirIterator.values()) {
+          if (handle.kind === 'file' && handle.name.endsWith('.json')) {
+            const data = await readJsonFile<AiImportSessionFile>(
+              importsDir,
+              handle.name
+            );
+            if (
+              data &&
+              data.session &&
+              data.session.project_id === projectId &&
+              Array.isArray(data.proposals)
+            ) {
+              items.push(data);
+            }
+          }
+        }
+      }
+      return items;
+    } catch {
+      return [];
+    }
+  }
+
+  async listAiImports(projectId: string): Promise<AiImportSession[]> {
+    const files = await this.readImportSessionFiles(projectId);
+    return files
+      .map((f) => f.session)
+      .sort(
+        (a, b) =>
+          new Date(b.imported_at).getTime() - new Date(a.imported_at).getTime()
+      );
+  }
+
+  async saveAiImport(
+    projectId: string,
+    session: AiImportSession
+  ): Promise<void> {
+    const importsDir = await this.getSubDir('ai', 'imports');
+    const fileName = `${sanitizeFileSegment(session.import_id)}.json`;
+    const existing = await readJsonFile<AiImportSessionFile>(
+      importsDir,
+      fileName
+    );
+    const payload: AiImportSessionFile = {
+      session: { ...session, project_id: projectId },
+      proposals: Array.isArray(existing?.proposals) ? existing.proposals : [],
+    };
+    await writeJsonFile(importsDir, fileName, payload);
+  }
+
+  async listAiProposals(projectId: string): Promise<AiProposal[]> {
+    const files = await this.readImportSessionFiles(projectId);
+    const all: AiProposal[] = [];
+    for (const file of files) {
+      for (const prop of file.proposals) {
+        all.push({ ...prop, projectId });
+      }
+    }
+    return all.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  async saveAiProposal(projectId: string, proposal: AiProposal): Promise<void> {
+    await this.saveAllAiProposals(projectId, [proposal]);
+  }
+
+  async saveAllAiProposals(
+    projectId: string,
+    proposals: AiProposal[]
+  ): Promise<void> {
+    if (proposals.length === 0) return;
+    const importsDir = await this.getSubDir('ai', 'imports');
+    const grouped = new Map<string, AiProposal[]>();
+    for (const prop of proposals) {
+      const list = grouped.get(prop.importId) ?? [];
+      list.push({ ...prop, projectId });
+      grouped.set(prop.importId, list);
+    }
+
+    for (const [importId, incomingList] of grouped.entries()) {
+      const fileName = `${sanitizeFileSegment(importId)}.json`;
+      const existing = await readJsonFile<AiImportSessionFile>(
+        importsDir,
+        fileName
+      );
+      if (!existing || !existing.session) continue;
+      const byId = new Map<string, AiProposal>();
+      for (const p of existing.proposals ?? []) {
+        byId.set(p.id, p);
+      }
+      for (const p of incomingList) {
+        byId.set(p.id, p);
+      }
+      await writeJsonFile(importsDir, fileName, {
+        session: existing.session,
+        proposals: Array.from(byId.values()),
+      });
+    }
+  }
+
+  async saveAiImportBackup(
+    _projectId: string,
+    importId: string,
+    kind: 'pre' | 'post',
+    snapshot: ProjectSnapshot
+  ): Promise<void> {
+    const backupsDir = await this.getSubDir('ai', 'backups');
+    const fileName = `${sanitizeFileSegment(importId)}-${kind}.json`;
+    await writeJsonFile(backupsDir, fileName, snapshot);
+  }
+
   async getSettings(): Promise<EditorSettings> {
     try {
       const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -707,6 +915,9 @@ export class FileSystemAdapter implements StorageAdapter {
       worldRelations,
       changelog,
       fragmentNotes,
+      aiExports,
+      aiImports,
+      aiProposals,
     ] = await Promise.all([
       this.getStructure(projectId),
       this.listChaptersMeta(projectId),
@@ -717,6 +928,9 @@ export class FileSystemAdapter implements StorageAdapter {
       this.listWorldRelations(projectId),
       this.listChangelog(projectId),
       this.listFragmentNotes(projectId),
+      this.listAiExports(projectId),
+      this.listAiImports(projectId),
+      this.listAiProposals(projectId),
     ]);
 
     const chaptersContent: Record<string, string> = {};
@@ -740,6 +954,9 @@ export class FileSystemAdapter implements StorageAdapter {
       worldRelations,
       changelog,
       fragmentNotes,
+      aiExports,
+      aiImports,
+      aiProposals,
     };
   }
 
@@ -801,6 +1018,37 @@ export class FileSystemAdapter implements StorageAdapter {
         projectId: project.id,
       }))
     );
+
+    try {
+      await this.root.removeEntry('ai', { recursive: true });
+    } catch {
+      // Ignore if absent
+    }
+    if (snapshot.aiExports && snapshot.aiExports.length > 0) {
+      for (const exp of snapshot.aiExports) {
+        await this.saveAiExport(project.id, {
+          ...exp,
+          project_id: project.id,
+        });
+      }
+    }
+    if (snapshot.aiImports && snapshot.aiImports.length > 0) {
+      for (const imp of snapshot.aiImports) {
+        await this.saveAiImport(project.id, {
+          ...imp,
+          project_id: project.id,
+        });
+      }
+    }
+    if (snapshot.aiProposals && snapshot.aiProposals.length > 0) {
+      await this.saveAllAiProposals(
+        project.id,
+        snapshot.aiProposals.map((prop) => ({
+          ...prop,
+          projectId: project.id,
+        }))
+      );
+    }
 
     const events: ActivityEvent[] = [
       {

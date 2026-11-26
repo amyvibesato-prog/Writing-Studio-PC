@@ -2,6 +2,7 @@ import {
   KNOWLEDGE_PERSPECTIVE_LABELS,
   PROVENANCE_LABELS,
   RELATION_DIRECTION_LABELS,
+  WORLD_FIELD_TYPE_LABELS,
   type ChangelogActor,
   type ChangelogEntry,
   type ChapterMeta,
@@ -10,6 +11,7 @@ import {
   type RelationDirection,
   type RelationHistoryEntry,
   type WorldEntity,
+  type WorldFieldDef,
   type WorldFieldValue,
   type WorldRelation,
   type WorldSchema,
@@ -86,6 +88,9 @@ export const ENTITY_CORE_PROVENANCE_FIELDS = [
   'parentId',
   'raceId',
   'speciesId',
+  'sourceChapterId',
+  'sourceQuote',
+  'sourceNote',
   'tags',
   'knowledgePerspectives',
 ] as const;
@@ -100,6 +105,9 @@ export const ENTITY_FIELD_LABELS: Record<string, string> = {
   parentId: 'Батьківська сутність',
   raceId: 'Раса / народ',
   speciesId: 'Вид / порода',
+  sourceChapterId: 'Розділ-джерело',
+  sourceQuote: 'Цитата / фрагмент',
+  sourceNote: 'Коментар джерела',
   summary: 'Короткий опис',
   description: 'Детальний опис',
   aliases: 'Альтернативні назви',
@@ -275,12 +283,25 @@ const TRACKED_ENTITY_CORE_KEYS = [
   'parentId',
   'raceId',
   'speciesId',
+  'sourceChapterId',
+  'sourceQuote',
+  'sourceNote',
   'summary',
   'description',
   'aliases',
   'tags',
   'knowledgePerspectives',
 ] as const;
+
+function normalizeTrackedEntityValue(
+  key: (typeof TRACKED_ENTITY_CORE_KEYS)[number],
+  raw: unknown
+): unknown {
+  if (key === 'sourceQuote' || key === 'sourceNote') {
+    return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  }
+  return raw ?? null;
+}
 
 export function diffWorldEntities(
   prev: WorldEntity,
@@ -293,8 +314,8 @@ export function diffWorldEntities(
   const targetLabel = next.name.trim() || prev.name.trim() || 'Без назви';
 
   for (const key of TRACKED_ENTITY_CORE_KEYS) {
-    const oldVal = prev[key] ?? null;
-    const newVal = next[key] ?? null;
+    const oldVal = normalizeTrackedEntityValue(key, prev[key]);
+    const newVal = normalizeTrackedEntityValue(key, next[key]);
     if (areFieldValuesEqual(oldVal, newVal)) continue;
 
     entries.push({
@@ -411,6 +432,337 @@ export function diffWorldRelations(
   return entries;
 }
 
+function formatFieldScopeLabel(field: WorldFieldDef, schema: WorldSchema): string {
+  if (field.scope === 'shared') return 'Спільне для всіх';
+  if (field.scope === 'category') {
+    const catName = field.categoryCode
+      ? getCategoryLabel(field.categoryCode, schema)
+      : 'Категорія';
+    return `Категорія: ${catName}`;
+  }
+  const catName = field.categoryCode
+    ? getCategoryLabel(field.categoryCode, schema)
+    : 'Категорія';
+  const subName =
+    getSubtypeLabel(field.subtypeCode, schema, field.categoryCode ?? undefined) ??
+    field.subtypeCode ??
+    'Підтип';
+  return `Підтип: ${catName} → ${subName}`;
+}
+
+export function diffWorldSchemas(
+  prevSchema: WorldSchema,
+  nextSchema: WorldSchema,
+  projectId: string,
+  actor: ChangelogActor = 'USER',
+  timestamp = new Date().toISOString()
+): ChangelogEntry[] {
+  const entries: ChangelogEntry[] = [];
+  const pushSchemaEntry = (
+    fieldKey: string,
+    fieldLabel: string,
+    oldValue: unknown,
+    newValue: unknown
+  ) => {
+    entries.push({
+      id: createId('chg'),
+      projectId,
+      timestamp,
+      targetType: 'schema',
+      targetId: 'world-schema',
+      targetLabel: 'Схема світу',
+      fieldKey,
+      fieldLabel,
+      oldValue: cloneValue(oldValue),
+      newValue: cloneValue(newValue),
+      actor,
+    });
+  };
+
+  // 1. Categories
+  const prevCats = new Map(prevSchema.categories.map((c) => [c.code, c]));
+  for (const nextCat of nextSchema.categories) {
+    const prevCat = prevCats.get(nextCat.code);
+    if (!prevCat) {
+      pushSchemaEntry(
+        `schema:category:${nextCat.code}:created`,
+        `Категорія «${nextCat.label}»`,
+        null,
+        nextCat.label
+      );
+      continue;
+    }
+    if (prevCat.label !== nextCat.label) {
+      pushSchemaEntry(
+        `schema:category:${nextCat.code}:label`,
+        `Категорія «${nextCat.label}» (назва)`,
+        prevCat.label,
+        nextCat.label
+      );
+    }
+    if (Boolean(prevCat.archived) !== Boolean(nextCat.archived)) {
+      pushSchemaEntry(
+        `schema:category:${nextCat.code}:archived`,
+        `Категорія «${nextCat.label}» (статус)`,
+        prevCat.archived ? 'В архіві' : 'Активна',
+        nextCat.archived ? 'В архіві' : 'Активна'
+      );
+    }
+  }
+
+  // 2. Subtypes
+  const prevSubs = new Map(
+    prevSchema.subtypes.map((s) => [`${s.categoryCode}::${s.code}`, s])
+  );
+  for (const nextSub of nextSchema.subtypes) {
+    const key = `${nextSub.categoryCode}::${nextSub.code}`;
+    const prevSub = prevSubs.get(key);
+    const catLabel = getCategoryLabel(nextSub.categoryCode, nextSchema);
+    if (!prevSub) {
+      pushSchemaEntry(
+        `schema:subtype:${nextSub.categoryCode}:${nextSub.code}:created`,
+        `Підтип «${nextSub.label}» (${catLabel})`,
+        null,
+        nextSub.label
+      );
+      continue;
+    }
+    if (prevSub.label !== nextSub.label) {
+      pushSchemaEntry(
+        `schema:subtype:${nextSub.categoryCode}:${nextSub.code}:label`,
+        `Підтип «${nextSub.label}» (назва)`,
+        prevSub.label,
+        nextSub.label
+      );
+    }
+    if ((prevSub.parentSubtypeCode ?? null) !== (nextSub.parentSubtypeCode ?? null)) {
+      const oldParent = prevSub.parentSubtypeCode
+        ? getSubtypeLabel(
+            prevSub.parentSubtypeCode,
+            prevSchema,
+            prevSub.categoryCode
+          ) ?? prevSub.parentSubtypeCode
+        : null;
+      const newParent = nextSub.parentSubtypeCode
+        ? getSubtypeLabel(
+            nextSub.parentSubtypeCode,
+            nextSchema,
+            nextSub.categoryCode
+          ) ?? nextSub.parentSubtypeCode
+        : null;
+      pushSchemaEntry(
+        `schema:subtype:${nextSub.categoryCode}:${nextSub.code}:parent`,
+        `Підтип «${nextSub.label}» (батьківський підтип)`,
+        oldParent,
+        newParent
+      );
+    }
+    if (Boolean(prevSub.archived) !== Boolean(nextSub.archived)) {
+      pushSchemaEntry(
+        `schema:subtype:${nextSub.categoryCode}:${nextSub.code}:archived`,
+        `Підтип «${nextSub.label}» (статус)`,
+        prevSub.archived ? 'В архіві' : 'Активний',
+        nextSub.archived ? 'В архіві' : 'Активний'
+      );
+    }
+  }
+
+  // 3. Custom Fields
+  const prevFields = new Map(prevSchema.fields.map((f) => [f.code, f]));
+  for (const nextField of nextSchema.fields) {
+    const prevField = prevFields.get(nextField.code);
+    if (!prevField) {
+      pushSchemaEntry(
+        `schema:field:${nextField.code}:created`,
+        `Поле «${nextField.label}»`,
+        null,
+        `${nextField.label} (${WORLD_FIELD_TYPE_LABELS[nextField.type]})`
+      );
+      continue;
+    }
+    if (prevField.label !== nextField.label) {
+      pushSchemaEntry(
+        `schema:field:${nextField.code}:label`,
+        `Поле «${nextField.label}» (назва)`,
+        prevField.label,
+        nextField.label
+      );
+    }
+    if (
+      prevField.scope !== nextField.scope ||
+      (prevField.categoryCode ?? null) !== (nextField.categoryCode ?? null) ||
+      (prevField.subtypeCode ?? null) !== (nextField.subtypeCode ?? null)
+    ) {
+      pushSchemaEntry(
+        `schema:field:${nextField.code}:scope`,
+        `Поле «${nextField.label}» (область дії)`,
+        formatFieldScopeLabel(prevField, prevSchema),
+        formatFieldScopeLabel(nextField, nextSchema)
+      );
+    }
+    if (!areFieldValuesEqual(prevField.options ?? [], nextField.options ?? [])) {
+      pushSchemaEntry(
+        `schema:field:${nextField.code}:options`,
+        `Поле «${nextField.label}» (варіанти вибору)`,
+        prevField.options ?? [],
+        nextField.options ?? []
+      );
+    }
+    if (Boolean(prevField.archived) !== Boolean(nextField.archived)) {
+      pushSchemaEntry(
+        `schema:field:${nextField.code}:archived`,
+        `Поле «${nextField.label}» (статус)`,
+        prevField.archived ? 'В архіві' : 'Активне',
+        nextField.archived ? 'В архіві' : 'Активне'
+      );
+    }
+  }
+
+  // 4. Relation Types
+  const prevRelTypes = new Map(prevSchema.relationTypes.map((rt) => [rt.code, rt]));
+  for (const nextRt of nextSchema.relationTypes) {
+    const prevRt = prevRelTypes.get(nextRt.code);
+    if (!prevRt) {
+      pushSchemaEntry(
+        `schema:relationType:${nextRt.code}:created`,
+        `Тип зв’язку «${nextRt.label}»`,
+        null,
+        `${nextRt.label} (${RELATION_DIRECTION_LABELS[nextRt.direction]})`
+      );
+      continue;
+    }
+    if (prevRt.label !== nextRt.label) {
+      pushSchemaEntry(
+        `schema:relationType:${nextRt.code}:label`,
+        `Тип зв’язку «${nextRt.label}» (назва)`,
+        prevRt.label,
+        nextRt.label
+      );
+    }
+    if ((prevRt.reverseLabel ?? '') !== (nextRt.reverseLabel ?? '')) {
+      pushSchemaEntry(
+        `schema:relationType:${nextRt.code}:reverseLabel`,
+        `Тип зв’язку «${nextRt.label}» (зворотний підпис)`,
+        prevRt.reverseLabel || null,
+        nextRt.reverseLabel || null
+      );
+    }
+    if (prevRt.direction !== nextRt.direction) {
+      pushSchemaEntry(
+        `schema:relationType:${nextRt.code}:direction`,
+        `Тип зв’язку «${nextRt.label}» (напрямок)`,
+        RELATION_DIRECTION_LABELS[prevRt.direction],
+        RELATION_DIRECTION_LABELS[nextRt.direction]
+      );
+    }
+    if (
+      !areFieldValuesEqual(
+        prevRt.allowedSourceCategories,
+        nextRt.allowedSourceCategories
+      ) ||
+      !areFieldValuesEqual(
+        prevRt.allowedTargetCategories,
+        nextRt.allowedTargetCategories
+      )
+    ) {
+      const formatAllowed = (src: string[], tgt: string[], s: WorldSchema) => {
+        const srcText =
+          src.length === 0
+            ? 'Усі'
+            : src.map((c) => getCategoryLabel(c, s)).join(', ');
+        const tgtText =
+          tgt.length === 0
+            ? 'Усі'
+            : tgt.map((c) => getCategoryLabel(c, s)).join(', ');
+        return `${srcText} → ${tgtText}`;
+      };
+      pushSchemaEntry(
+        `schema:relationType:${nextRt.code}:categories`,
+        `Тип зв’язку «${nextRt.label}» (дозволені категорії)`,
+        formatAllowed(
+          prevRt.allowedSourceCategories,
+          prevRt.allowedTargetCategories,
+          prevSchema
+        ),
+        formatAllowed(
+          nextRt.allowedSourceCategories,
+          nextRt.allowedTargetCategories,
+          nextSchema
+        )
+      );
+    }
+    if (Boolean(prevRt.archived) !== Boolean(nextRt.archived)) {
+      pushSchemaEntry(
+        `schema:relationType:${nextRt.code}:archived`,
+        `Тип зв’язку «${nextRt.label}» (статус)`,
+        prevRt.archived ? 'В архіві' : 'Активний',
+        nextRt.archived ? 'В архіві' : 'Активний'
+      );
+    }
+  }
+
+  // 5. Registries: Races & Species
+  const registryKinds = [
+    { key: 'races' as const, noun: 'Раса / народ', activeWord: 'Активна' },
+    { key: 'species' as const, noun: 'Вид / порода', activeWord: 'Активний' },
+  ];
+
+  for (const { key, noun, activeWord } of registryKinds) {
+    const prevMap = new Map(prevSchema[key].map((item) => [item.id, item]));
+    const nextMap = new Map(nextSchema[key].map((item) => [item.id, item]));
+
+    for (const nextItem of nextSchema[key]) {
+      const prevItem = prevMap.get(nextItem.id);
+      if (!prevItem) {
+        pushSchemaEntry(
+          `schema:${key}:${nextItem.id}:created`,
+          `${noun} «${nextItem.name}»`,
+          null,
+          nextItem.name
+        );
+        continue;
+      }
+      if (prevItem.name !== nextItem.name) {
+        pushSchemaEntry(
+          `schema:${key}:${nextItem.id}:name`,
+          `${noun} «${nextItem.name}» (назва)`,
+          prevItem.name,
+          nextItem.name
+        );
+      }
+      if ((prevItem.description ?? '') !== (nextItem.description ?? '')) {
+        pushSchemaEntry(
+          `schema:${key}:${nextItem.id}:description`,
+          `${noun} «${nextItem.name}» (опис)`,
+          prevItem.description || null,
+          nextItem.description || null
+        );
+      }
+      if (Boolean(prevItem.archived) !== Boolean(nextItem.archived)) {
+        pushSchemaEntry(
+          `schema:${key}:${nextItem.id}:archived`,
+          `${noun} «${nextItem.name}» (статус)`,
+          prevItem.archived ? 'В архіві' : activeWord,
+          nextItem.archived ? 'В архіві' : activeWord
+        );
+      }
+    }
+
+    for (const prevItem of prevSchema[key]) {
+      if (!nextMap.has(prevItem.id)) {
+        pushSchemaEntry(
+          `schema:${key}:${prevItem.id}:deleted`,
+          `${noun} «${prevItem.name}» (видалення)`,
+          prevItem.name,
+          null
+        );
+      }
+    }
+  }
+
+  return entries;
+}
+
 export function applyEntityFieldRollback(
   entity: WorldEntity,
   entry: ChangelogEntry,
@@ -483,6 +835,18 @@ export function applyEntityFieldRollback(
       break;
     case 'speciesId':
       patched.speciesId = typeof restored === 'string' ? restored : null;
+      break;
+    case 'sourceChapterId':
+      patched.sourceChapterId =
+        typeof restored === 'string' && restored.trim()
+          ? restored.trim()
+          : null;
+      break;
+    case 'sourceQuote':
+      patched.sourceQuote = typeof restored === 'string' ? restored : undefined;
+      break;
+    case 'sourceNote':
+      patched.sourceNote = typeof restored === 'string' ? restored : undefined;
       break;
     case 'summary':
       patched.summary = typeof restored === 'string' ? restored : '';
@@ -636,7 +1000,10 @@ export function formatChangelogValue(
           RELATION_DIRECTION_LABELS[value as RelationDirection] ?? value
         );
       }
-      if (fieldKey === 'relation:sourceChapterId') {
+      if (
+        fieldKey === 'sourceChapterId' ||
+        fieldKey === 'relation:sourceChapterId'
+      ) {
         return ctx.chaptersMeta.find((c) => c.id === value)?.title ?? value;
       }
     }

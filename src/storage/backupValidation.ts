@@ -1,6 +1,17 @@
 import {
   KNOWLEDGE_PERSPECTIVE_ORDER,
+  normalizeAiPermissions,
   type ActivityEvent,
+  type AiAuthorQuestion,
+  type AiContradictionReport,
+  type AiExportRecord,
+  type AiFactType,
+  type AiImportAppliedSnapshot,
+  type AiImportSession,
+  type AiOperationType,
+  type AiProposal,
+  type AiProposalStatus,
+  type AiValidationIssue,
   type BookProject,
   type ChangelogActor,
   type ChangelogEntry,
@@ -103,6 +114,9 @@ export function validateProjectSnapshot(
       typeof rawProject.updatedAt === 'string' ? rawProject.updatedAt : now,
     schemaVersion: 2,
     protocolVersion: '2.0',
+    aiPermissions: rawProject.aiPermissions
+      ? normalizeAiPermissions(rawProject.aiPermissions)
+      : undefined,
   };
 
   const parts: Part[] = [];
@@ -218,6 +232,7 @@ export function validateProjectSnapshot(
   const validCategoryCodes = new Set(worldSchema.categories.map((c) => c.code));
   const validRaceIds = new Set(worldSchema.races.map((r) => r.id));
   const validSpeciesIds = new Set(worldSchema.species.map((s) => s.id));
+  const validChapterIds = new Set(chaptersMeta.map((c) => c.id));
 
   const worldEntities: WorldEntity[] = [];
   if (Array.isArray(raw.worldEntities)) {
@@ -340,6 +355,20 @@ export function validateProjectSnapshot(
         }
       }
 
+      const sourceChapterId =
+        typeof item.sourceChapterId === 'string' &&
+        validChapterIds.has(item.sourceChapterId.trim())
+          ? item.sourceChapterId.trim()
+          : null;
+      const sourceQuote =
+        typeof item.sourceQuote === 'string' && item.sourceQuote.trim()
+          ? item.sourceQuote
+          : undefined;
+      const sourceNote =
+        typeof item.sourceNote === 'string' && item.sourceNote.trim()
+          ? item.sourceNote
+          : undefined;
+
       worldEntities.push({
         id: entityId,
         projectId: project.id,
@@ -367,6 +396,9 @@ export function validateProjectSnapshot(
         customFields,
         raceId,
         speciesId,
+        sourceChapterId,
+        sourceQuote,
+        sourceNote,
         version:
           typeof item.version === 'number' && item.version >= 1
             ? Math.floor(item.version)
@@ -394,7 +426,6 @@ export function validateProjectSnapshot(
 
   // World Relations (Stage 3; backward compatible with Stage 1 / 2A / 2B backups)
   const validEntityIds = new Set(worldEntities.map((e) => e.id));
-  const validChapterIds = new Set(chaptersMeta.map((c) => c.id));
   const validRelationTypeCodes = new Set(
     worldSchema.relationTypes.map((rt) => rt.code)
   );
@@ -527,7 +558,9 @@ export function validateProjectSnapshot(
     for (const item of raw.changelog) {
       if (!isRecord(item)) continue;
       if (
-        (item.targetType !== 'entity' && item.targetType !== 'relation') ||
+        (item.targetType !== 'entity' &&
+          item.targetType !== 'relation' &&
+          item.targetType !== 'schema') ||
         typeof item.targetId !== 'string' ||
         !item.targetId.trim() ||
         typeof item.fieldKey !== 'string' ||
@@ -631,6 +664,423 @@ export function validateProjectSnapshot(
     }
   }
 
+  // AI Export Registry (Stage 5A; backward compatible with Stage 1–4 backups)
+  const aiExports: AiExportRecord[] = [];
+  if (Array.isArray(raw.aiExports)) {
+    const seenExportIds = new Set<string>();
+    for (const item of raw.aiExports) {
+      if (!isRecord(item)) continue;
+      const exportId =
+        typeof item.export_id === 'string' && item.export_id.trim()
+          ? item.export_id.trim()
+          : '';
+      const sessionId =
+        typeof item.ai_session_id === 'string' && item.ai_session_id.trim()
+          ? item.ai_session_id.trim()
+          : '';
+      const fingerprint =
+        typeof item.schema_fingerprint === 'string' &&
+        item.schema_fingerprint.trim()
+          ? item.schema_fingerprint.trim()
+          : '';
+      if (!exportId || !sessionId || !fingerprint) continue;
+      if (seenExportIds.has(exportId)) continue;
+      seenExportIds.add(exportId);
+
+      const rawCounts = isRecord(item.counts) ? item.counts : {};
+      const rawVersions = isRecord(item.versions_snapshot)
+        ? item.versions_snapshot
+        : {};
+
+      const chaptersSnap: AiExportRecord['versions_snapshot']['chapters'] = {};
+      if (isRecord(rawVersions.chapters)) {
+        for (const [cid, cval] of Object.entries(rawVersions.chapters)) {
+          if (!isRecord(cval)) continue;
+          chaptersSnap[cid] = {
+            title: typeof cval.title === 'string' ? cval.title : '',
+            updatedAt: typeof cval.updatedAt === 'string' ? cval.updatedAt : now,
+            wordCount:
+              typeof cval.wordCount === 'number' && cval.wordCount >= 0
+                ? Math.floor(cval.wordCount)
+                : 0,
+          };
+        }
+      }
+
+      const entitiesSnap: AiExportRecord['versions_snapshot']['entities'] = {};
+      if (isRecord(rawVersions.entities)) {
+        for (const [eid, evalObj] of Object.entries(rawVersions.entities)) {
+          if (!isRecord(evalObj)) continue;
+          entitiesSnap[eid] = {
+            name: typeof evalObj.name === 'string' ? evalObj.name : '',
+            version:
+              typeof evalObj.version === 'number' && evalObj.version >= 1
+                ? Math.floor(evalObj.version)
+                : 1,
+            updatedAt:
+              typeof evalObj.updatedAt === 'string' ? evalObj.updatedAt : now,
+          };
+        }
+      }
+
+      const relationsSnap: AiExportRecord['versions_snapshot']['relations'] = {};
+      if (isRecord(rawVersions.relations)) {
+        for (const [rid, rval] of Object.entries(rawVersions.relations)) {
+          if (!isRecord(rval)) continue;
+          relationsSnap[rid] = {
+            relationTypeCode:
+              typeof rval.relationTypeCode === 'string'
+                ? rval.relationTypeCode
+                : '',
+            version:
+              typeof rval.version === 'number' && rval.version >= 1
+                ? Math.floor(rval.version)
+                : 1,
+            updatedAt: typeof rval.updatedAt === 'string' ? rval.updatedAt : now,
+          };
+        }
+      }
+
+      const selectedChapterIds = Array.isArray(item.selected_chapter_ids)
+        ? item.selected_chapter_ids.filter(
+            (id): id is string => typeof id === 'string'
+          )
+        : [];
+      const selectedCategoryCodes = Array.isArray(item.selected_category_codes)
+        ? item.selected_category_codes.filter(
+            (code): code is string => typeof code === 'string'
+          )
+        : [];
+
+      aiExports.push({
+        export_id: exportId,
+        ai_session_id: sessionId,
+        project_id: project.id,
+        protocol_version: '2.0',
+        schema_fingerprint: fingerprint,
+        created_at:
+          typeof item.created_at === 'string' ? item.created_at : now,
+        scope: item.scope === 'selective' ? 'selective' : 'full',
+        selected_chapter_ids: selectedChapterIds,
+        selected_category_codes: selectedCategoryCodes,
+        include_relations: item.include_relations !== false,
+        counts: {
+          chapters:
+            typeof rawCounts.chapters === 'number'
+              ? Math.max(0, Math.floor(rawCounts.chapters))
+              : selectedChapterIds.length,
+          entities:
+            typeof rawCounts.entities === 'number'
+              ? Math.max(0, Math.floor(rawCounts.entities))
+              : Object.keys(entitiesSnap).length,
+          relations:
+            typeof rawCounts.relations === 'number'
+              ? Math.max(0, Math.floor(rawCounts.relations))
+              : Object.keys(relationsSnap).length,
+        },
+        versions_snapshot: {
+          chapters: chaptersSnap,
+          entities: entitiesSnap,
+          relations: relationsSnap,
+        },
+      });
+    }
+  }
+
+  // AI Import Sessions & Proposal Queue (Stage 5B; backward compatible)
+  const validImportStatuses = new Set<AiImportSession['status']>([
+    'VALIDATED',
+    'REJECTED_PACKAGE',
+    'ROLLED_BACK',
+  ]);
+  const validProposalStatuses = new Set<AiProposalStatus>([
+    'PENDING',
+    'ACCEPTED',
+    'EDITED_ACCEPTED',
+    'REJECTED',
+    'POSTPONED',
+  ]);
+  const validOpTypes = new Set<AiOperationType>([
+    'CREATE_ENTITY',
+    'UPDATE_ENTITY_FIELD',
+    'CREATE_RELATION',
+    'UPDATE_RELATION',
+  ]);
+  const validFactTypes = new Set<AiFactType>([
+    'DIRECT_FACT',
+    'INFERENCE',
+    'SUPPLEMENT',
+  ]);
+
+  const aiImports: AiImportSession[] = [];
+  if (Array.isArray(raw.aiImports)) {
+    const seenImportIds = new Set<string>();
+    for (const item of raw.aiImports) {
+      if (!isRecord(item)) continue;
+      const importId =
+        typeof item.import_id === 'string' && item.import_id.trim()
+          ? item.import_id.trim()
+          : '';
+      const exportId =
+        typeof item.export_id === 'string' && item.export_id.trim()
+          ? item.export_id.trim()
+          : '';
+      const aiSessionId =
+        typeof item.ai_session_id === 'string' && item.ai_session_id.trim()
+          ? item.ai_session_id.trim()
+          : '';
+      if (!importId || !exportId || !aiSessionId) continue;
+      if (seenImportIds.has(importId)) continue;
+      seenImportIds.add(importId);
+
+      const rawSummary = isRecord(item.summary) ? item.summary : {};
+      const issues: AiValidationIssue[] = Array.isArray(item.issues)
+        ? item.issues
+            .filter(isRecord)
+            .map((iss) => ({
+              path: typeof iss.path === 'string' ? iss.path : '',
+              operationId:
+                typeof iss.operationId === 'string' ? iss.operationId : undefined,
+              kind: (iss.kind === 'DUPLICATE_SKIPPED' || iss.kind === 'CONFLICT'
+                ? iss.kind
+                : 'ERROR') as AiValidationIssue['kind'],
+              message: typeof iss.message === 'string' ? iss.message : '',
+            }))
+            .filter((iss) => iss.message)
+        : [];
+
+      const questions: AiAuthorQuestion[] = Array.isArray(item.questions_for_author)
+        ? item.questions_for_author
+            .filter(isRecord)
+            .map((q) => ({
+              id: typeof q.id === 'string' && q.id ? q.id : createId('aiq'),
+              question: typeof q.question === 'string' ? q.question : '',
+              context: typeof q.context === 'string' ? q.context : undefined,
+              source_chapter_id:
+                typeof q.source_chapter_id === 'string'
+                  ? q.source_chapter_id
+                  : null,
+            }))
+            .filter((q) => q.question)
+        : [];
+
+      const contradictions: AiContradictionReport[] = Array.isArray(
+        item.contradictions
+      )
+        ? item.contradictions
+            .filter(isRecord)
+            .map((c) => ({
+              id: typeof c.id === 'string' && c.id ? c.id : createId('aicontra'),
+              title: typeof c.title === 'string' ? c.title : '',
+              description: typeof c.description === 'string' ? c.description : '',
+              severity: (c.severity === 'low' ||
+              c.severity === 'medium' ||
+              c.severity === 'high'
+                ? c.severity
+                : 'medium') as AiContradictionReport['severity'],
+              source_chapter_id:
+                typeof c.source_chapter_id === 'string'
+                  ? c.source_chapter_id
+                  : null,
+              related_entity_ids: Array.isArray(c.related_entity_ids)
+                ? c.related_entity_ids.filter(
+                    (id): id is string => typeof id === 'string'
+                  )
+                : undefined,
+            }))
+            .filter((c) => c.title || c.description)
+        : [];
+
+      const tempIdMap: Record<string, string> = {};
+      if (isRecord(item.tempIdMap)) {
+        for (const [k, v] of Object.entries(item.tempIdMap)) {
+          if (typeof v === 'string' && v.trim()) {
+            tempIdMap[k] = v.trim();
+          }
+        }
+      }
+
+      const appliedSnapshots: AiImportAppliedSnapshot[] = Array.isArray(
+        item.appliedSnapshots
+      )
+        ? item.appliedSnapshots
+            .filter(isRecord)
+            .filter(
+              (s) =>
+                typeof s.proposalId === 'string' &&
+                (s.targetType === 'entity' || s.targetType === 'relation') &&
+                typeof s.targetId === 'string' &&
+                (s.action === 'CREATED' || s.action === 'UPDATED')
+            )
+            .map((s) => ({
+              proposalId: s.proposalId as string,
+              targetType: s.targetType as 'entity' | 'relation',
+              targetId: s.targetId as string,
+              action: s.action as 'CREATED' | 'UPDATED',
+              fieldKey:
+                typeof s.fieldKey === 'string' ? s.fieldKey : undefined,
+              beforeValue: s.beforeValue,
+              beforeProvenance: VALID_PROVENANCES.has(
+                s.beforeProvenance as ProvenanceStatus
+              )
+                ? (s.beforeProvenance as ProvenanceStatus)
+                : undefined,
+              afterValue: s.afterValue,
+              appliedVersion:
+                typeof s.appliedVersion === 'number' && s.appliedVersion >= 1
+                  ? Math.floor(s.appliedVersion)
+                  : 1,
+            }))
+        : [];
+
+      aiImports.push({
+        import_id: importId,
+        project_id: project.id,
+        export_id: exportId,
+        ai_session_id: aiSessionId,
+        imported_at:
+          typeof item.imported_at === 'string' ? item.imported_at : now,
+        schema_fingerprint:
+          typeof item.schema_fingerprint === 'string'
+            ? item.schema_fingerprint
+            : '',
+        status: validImportStatuses.has(item.status as AiImportSession['status'])
+          ? (item.status as AiImportSession['status'])
+          : 'VALIDATED',
+        summary: {
+          total:
+            typeof rawSummary.total === 'number'
+              ? Math.max(0, Math.floor(rawSummary.total))
+              : 0,
+          pending:
+            typeof rawSummary.pending === 'number'
+              ? Math.max(0, Math.floor(rawSummary.pending))
+              : 0,
+          accepted:
+            typeof rawSummary.accepted === 'number'
+              ? Math.max(0, Math.floor(rawSummary.accepted))
+              : 0,
+          rejected:
+            typeof rawSummary.rejected === 'number'
+              ? Math.max(0, Math.floor(rawSummary.rejected))
+              : 0,
+          postponed:
+            typeof rawSummary.postponed === 'number'
+              ? Math.max(0, Math.floor(rawSummary.postponed))
+              : 0,
+          duplicatesSkipped:
+            typeof rawSummary.duplicatesSkipped === 'number'
+              ? Math.max(0, Math.floor(rawSummary.duplicatesSkipped))
+              : 0,
+          invalid:
+            typeof rawSummary.invalid === 'number'
+              ? Math.max(0, Math.floor(rawSummary.invalid))
+              : 0,
+        },
+        issues,
+        questions_for_author: questions,
+        contradictions,
+        tempIdMap,
+        appliedSnapshots,
+        rolledBackAt:
+          typeof item.rolledBackAt === 'string' ? item.rolledBackAt : null,
+      });
+    }
+  }
+
+  const aiProposals: AiProposal[] = [];
+  if (Array.isArray(raw.aiProposals)) {
+    const seenPropIds = new Set<string>();
+    for (const item of raw.aiProposals) {
+      if (!isRecord(item)) continue;
+      const id =
+        typeof item.id === 'string' && item.id.trim()
+          ? item.id.trim()
+          : createId('aiprop');
+      if (seenPropIds.has(id)) continue;
+      seenPropIds.add(id);
+
+      const importId =
+        typeof item.importId === 'string' ? item.importId.trim() : '';
+      const exportId =
+        typeof item.exportId === 'string' ? item.exportId.trim() : '';
+      const aiSessionId =
+        typeof item.aiSessionId === 'string' ? item.aiSessionId.trim() : '';
+      const operationId =
+        typeof item.operationId === 'string' ? item.operationId.trim() : '';
+      const signature =
+        typeof item.signature === 'string' ? item.signature.trim() : '';
+      if (!importId || !exportId || !aiSessionId || !operationId || !signature) {
+        continue;
+      }
+      if (!validOpTypes.has(item.type as AiOperationType)) continue;
+
+      aiProposals.push({
+        id,
+        projectId: project.id,
+        importId,
+        exportId,
+        aiSessionId,
+        operationId,
+        signature,
+        type: item.type as AiOperationType,
+        factType: validFactTypes.has(item.factType as AiFactType)
+          ? (item.factType as AiFactType)
+          : 'DIRECT_FACT',
+        status: validProposalStatuses.has(item.status as AiProposalStatus)
+          ? (item.status as AiProposalStatus)
+          : 'PENDING',
+        payload: isRecord(item.payload) ? item.payload : {},
+        tempId: typeof item.tempId === 'string' ? item.tempId : null,
+        dependsOnTempIds: Array.isArray(item.dependsOnTempIds)
+          ? item.dependsOnTempIds.filter(
+              (t): t is string => typeof t === 'string'
+            )
+          : undefined,
+        resolvedEntityId:
+          typeof item.resolvedEntityId === 'string'
+            ? item.resolvedEntityId
+            : null,
+        resolvedRelationId:
+          typeof item.resolvedRelationId === 'string'
+            ? item.resolvedRelationId
+            : null,
+        targetLabel:
+          typeof item.targetLabel === 'string' ? item.targetLabel : '',
+        fieldKey: typeof item.fieldKey === 'string' ? item.fieldKey : null,
+        fieldLabel:
+          typeof item.fieldLabel === 'string' ? item.fieldLabel : null,
+        previousValue: item.previousValue,
+        previousProvenance: VALID_PROVENANCES.has(
+          item.previousProvenance as ProvenanceStatus
+        )
+          ? (item.previousProvenance as ProvenanceStatus)
+          : undefined,
+        proposedValue: item.proposedValue,
+        appliedValue: item.appliedValue,
+        sourceChapterId:
+          typeof item.sourceChapterId === 'string'
+            ? item.sourceChapterId
+            : null,
+        sourceQuote:
+          typeof item.sourceQuote === 'string' ? item.sourceQuote : undefined,
+        reason: typeof item.reason === 'string' ? item.reason : '',
+        hasConflict: Boolean(item.hasConflict),
+        conflictReasons: Array.isArray(item.conflictReasons)
+          ? item.conflictReasons.filter(
+              (r): r is string => typeof r === 'string'
+            )
+          : [],
+        rejectionNote:
+          typeof item.rejectionNote === 'string'
+            ? item.rejectionNote
+            : undefined,
+        decidedAt: typeof item.decidedAt === 'string' ? item.decidedAt : null,
+        createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
+      });
+    }
+  }
+
   return {
     ok: true,
     snapshot: {
@@ -649,6 +1099,9 @@ export function validateProjectSnapshot(
       worldRelations,
       changelog,
       fragmentNotes,
+      aiExports,
+      aiImports,
+      aiProposals,
     },
   };
 }

@@ -1,8 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { RotateCcw, Type, X } from 'lucide-react';
 import type { EditorFontFamily, EditorSettings } from '../types/models';
 import { OrnateCard } from './OrnateCard';
 import { formatHotkeyLabel } from '../utils/hotkeyUtils';
+
+const AUTO_CLOSE_INACTIVITY_MS = 30_000;
 
 export type QuickSymbolAction =
   | 'guillemets'
@@ -18,7 +20,6 @@ interface TypographyMenuProps {
   hasSelection: boolean;
   settings: EditorSettings;
   hotkeyCombo: string;
-  toggleButtonRef?: React.RefObject<HTMLButtonElement | null>;
   onInsertSymbol: (action: QuickSymbolAction) => void;
   onUpdateSettings: (partial: Partial<EditorSettings>) => void;
   onClose: () => void;
@@ -95,29 +96,45 @@ export function TypographyMenu({
   hasSelection,
   settings,
   hotkeyCombo,
-  toggleButtonRef,
   onInsertSymbol,
   onUpdateSettings,
   onClose,
 }: TypographyMenuProps) {
-  const popoverRef = useRef<HTMLDivElement>(null);
+  const autoCloseTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  // Close when clicking outside the popover or its top-bar toggle button
+  const autoCloseEnabled = settings.typographyMenuAutoClose !== false;
+
+  const clearAutoCloseTimer = useCallback(() => {
+    if (autoCloseTimerRef.current !== null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleAutoCloseTimer = useCallback(() => {
+    clearAutoCloseTimer();
+    autoCloseTimerRef.current = window.setTimeout(() => {
+      autoCloseTimerRef.current = null;
+      onCloseRef.current();
+    }, AUTO_CLOSE_INACTIVITY_MS);
+  }, [clearAutoCloseTimer]);
+
   useEffect(() => {
-    if (!open) return;
-    const handleMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        popoverRef.current?.contains(target) ||
-        toggleButtonRef?.current?.contains(target)
-      ) {
-        return;
-      }
-      onClose();
-    };
-    document.addEventListener('mousedown', handleMouseDown);
-    return () => document.removeEventListener('mousedown', handleMouseDown);
-  }, [open, onClose, toggleButtonRef]);
+    if (!open || !autoCloseEnabled) {
+      clearAutoCloseTimer();
+      return;
+    }
+    scheduleAutoCloseTimer();
+    return clearAutoCloseTimer;
+  }, [open, autoCloseEnabled, clearAutoCloseTimer, scheduleAutoCloseTimer]);
+
+  const handleMenuActivity = () => {
+    if (open && autoCloseEnabled) {
+      scheduleAutoCloseTimer();
+    }
+  };
 
   if (!open) return null;
 
@@ -125,9 +142,13 @@ export function TypographyMenu({
 
   return (
     <div
-      ref={popoverRef}
       role="dialog"
       aria-label="Меню типографіки та швидких символів"
+      onPointerDown={handleMenuActivity}
+      onClick={handleMenuActivity}
+      onInput={handleMenuActivity}
+      onChange={handleMenuActivity}
+      onKeyDown={handleMenuActivity}
       className={`absolute right-5 z-30 w-[348px] sm:w-[372px] max-w-[calc(100vw-2rem)] ${
         focusMode ? 'top-14' : 'top-3'
       }`}
@@ -361,7 +382,7 @@ export function TypographyMenu({
               id="typo-max-width"
               type="range"
               min={640}
-              max={920}
+              max={1500}
               step={20}
               value={settings.maxWidth}
               onChange={(e) =>

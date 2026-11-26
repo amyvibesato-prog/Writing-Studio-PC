@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
+  AlertTriangle,
   Download,
   FolderOpen,
   HardDrive,
@@ -7,6 +9,7 @@ import {
   Keyboard,
   Moon,
   RotateCcw,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
@@ -21,6 +24,8 @@ import {
   type EditorFontFamily,
   type EditorHotkeyAction,
   type EditorSettings,
+  type ManuscriptStructure,
+  type ProjectSnapshot,
   type StorageMode,
   type WorldEntity,
   type WorldSchema,
@@ -28,6 +33,12 @@ import {
 import { OrnateCard } from '../components/OrnateCard';
 import { ConfirmModal } from '../components/Modals';
 import { ChangelogModal } from '../components/ChangelogModal';
+import { BookExportCard } from '../components/BookExportCard';
+import type { BookExportFormat, BookExportOptions } from '../utils/bookExport';
+import {
+  parseAndVerifyProjectZip,
+  type ProjectZipManifest,
+} from '../utils/zipArchive';
 import { checkFileSystemSupport } from '../storage/FileSystemAdapter';
 import {
   areHotkeysEqual,
@@ -35,10 +46,15 @@ import {
   formatHotkeyLabel,
   normalizeEditorHotkeys,
 } from '../utils/hotkeyUtils';
-import { pluralizeUk } from '../utils/textMetrics';
+import {
+  formatDateShortUk,
+  formatTimeShortUk,
+  pluralizeUk,
+} from '../utils/textMetrics';
 
 interface SettingsViewProps {
   project: BookProject | null;
+  projects: BookProject[];
   settings: EditorSettings;
   storageMode: StorageMode;
   storageLabel: string;
@@ -46,14 +62,22 @@ interface SettingsViewProps {
   changelog: ChangelogEntry[];
   worldSchema: WorldSchema;
   worldEntities: WorldEntity[];
+  structure: ManuscriptStructure;
   chaptersMeta: ChapterMeta[];
+  onExportBook: (
+    format: BookExportFormat,
+    options: BookExportOptions
+  ) => Promise<void>;
   onRollbackChangelog: (entryId: string) => Promise<boolean> | void;
   onUpdateSettings: (partial: Partial<EditorSettings>) => void;
   onNotifyWarning?: (message: string) => void;
+  onNotifyError?: (message: string) => void;
   onConnectLocalFolder: () => void;
   onSwitchToIndexedDb: () => void;
   onExportJson: () => void;
   onImportJson: () => void;
+  onExportZip: () => Promise<void> | void;
+  onRestoreZipSnapshot: (snapshot: ProjectSnapshot) => Promise<void> | void;
   onUpdateProjectMeta: (data: {
     title: string;
     author: string;
@@ -70,6 +94,7 @@ const FONT_LABELS: { id: EditorFontFamily; label: string; sampleClass: string }[
 
 export function SettingsView({
   project,
+  projects,
   settings,
   storageMode,
   storageLabel,
@@ -77,14 +102,19 @@ export function SettingsView({
   changelog,
   worldSchema,
   worldEntities,
+  structure,
   chaptersMeta,
+  onExportBook,
   onRollbackChangelog,
   onUpdateSettings,
   onNotifyWarning,
+  onNotifyError,
   onConnectLocalFolder,
   onSwitchToIndexedDb,
   onExportJson,
   onImportJson,
+  onExportZip,
+  onRestoreZipSnapshot,
   onUpdateProjectMeta,
   onDeleteProject,
 }: SettingsViewProps) {
@@ -95,7 +125,45 @@ export function SettingsView({
   const [changelogModalOpen, setChangelogModalOpen] = useState(false);
   const [capturingAction, setCapturingAction] =
     useState<EditorHotkeyAction | null>(null);
+  const [verifyingZip, setVerifyingZip] = useState(false);
+  const [pendingZipRestore, setPendingZipRestore] = useState<{
+    fileName: string;
+    manifest: ProjectZipManifest;
+    snapshot: ProjectSnapshot;
+  } | null>(null);
   const hotkeysSectionRef = useRef<HTMLDivElement>(null);
+  const zipFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleTriggerZipPicker = () => {
+    if (zipFileInputRef.current) {
+      zipFileInputRef.current.value = '';
+      zipFileInputRef.current.click();
+    }
+  };
+
+  const handleZipFilePicked = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setVerifyingZip(true);
+    try {
+      const res = await parseAndVerifyProjectZip(file);
+      if (!res.ok) {
+        (onNotifyError ?? onNotifyWarning)?.(
+          `${res.error} Наявні дані не змінено.`
+        );
+        return;
+      }
+      setPendingZipRestore({
+        fileName: file.name,
+        manifest: res.manifest,
+        snapshot: res.snapshot,
+      });
+    } finally {
+      setVerifyingZip(false);
+    }
+  };
 
   const fsSupport = checkFileSystemSupport();
   const hotkeys = useMemo(
@@ -107,6 +175,9 @@ export function SettingsView({
     [hotkeys]
   );
   const scale = settings.scale ?? 100;
+  const typographyMenuAutoClose = settings.typographyMenuAutoClose !== false;
+  const customContextMenu = settings.customContextMenu !== false;
+  const alwaysCustomContextMenu = settings.alwaysCustomContextMenu === true;
 
   useEffect(() => {
     setTitle(project?.title ?? '');
@@ -348,7 +419,7 @@ export function SettingsView({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <label htmlFor="setting-max-width" className="text-[var(--text-muted)]">
-                  Ширина колонки
+                  Ширина тексту
                 </label>
                 <span className="text-[var(--text-primary)] font-medium tabular-nums">
                   {settings.maxWidth} px
@@ -358,7 +429,7 @@ export function SettingsView({
                 id="setting-max-width"
                 type="range"
                 min={640}
-                max={920}
+                max={1500}
                 step={20}
                 value={settings.maxWidth}
                 onChange={(e) =>
@@ -367,6 +438,121 @@ export function SettingsView({
                 className="w-full accent-[var(--gold-primary)]"
               />
             </div>
+          </div>
+
+          {/* Typography Menu Auto-Close Toggle */}
+          <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-[var(--text-primary)]">
+                Автоматичне закриття меню типографіки (30 с)
+              </div>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                Закривати панель символів через 30 секунд без дій у ній
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={typographyMenuAutoClose}
+              aria-label="Автоматичне закриття меню типографіки (30 с)"
+              onClick={() =>
+                onUpdateSettings({
+                  typographyMenuAutoClose: !typographyMenuAutoClose,
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                typographyMenuAutoClose
+                  ? 'bg-[var(--gold-primary)] border-[var(--gold-primary)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--gold-border)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                  typographyMenuAutoClose
+                    ? 'translate-x-6 bg-[var(--cta-text)]'
+                    : 'translate-x-1 bg-[var(--text-muted)]'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Custom Context Menu Toggle */}
+          <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-[var(--text-primary)]">
+                Власне контекстне меню (ПКМ при виділенні)
+              </div>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                Показувати письменницьке меню при натисканні ПКМ на виділеному тексті. Shift + ПКМ завжди відкриває стандартне меню браузера.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={customContextMenu}
+              aria-label="Власне контекстне меню (ПКМ при виділенні)"
+              onClick={() =>
+                onUpdateSettings({
+                  customContextMenu: !customContextMenu,
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                customContextMenu
+                  ? 'bg-[var(--gold-primary)] border-[var(--gold-primary)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--gold-border)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                  customContextMenu
+                    ? 'translate-x-6 bg-[var(--cta-text)]'
+                    : 'translate-x-1 bg-[var(--text-muted)]'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Always Custom Context Menu Sub-Toggle */}
+          <div
+            className={`p-4 sm:ml-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center justify-between gap-4 transition-opacity ${
+              customContextMenu ? 'opacity-100' : 'opacity-50'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-[var(--text-primary)]">
+                Постійний ПКМ у рукописі
+              </div>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                Відкривати власне контекстне меню в редакторі рукопису навіть без виділеного тексту. Shift + ПКМ завжди відкриває стандартне меню браузера.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              disabled={!customContextMenu}
+              aria-disabled={!customContextMenu}
+              aria-checked={alwaysCustomContextMenu}
+              aria-label="Постійний ПКМ у рукописі"
+              onClick={() => {
+                if (!customContextMenu) return;
+                onUpdateSettings({
+                  alwaysCustomContextMenu: !alwaysCustomContextMenu,
+                });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed ${
+                alwaysCustomContextMenu
+                  ? 'bg-[var(--gold-primary)] border-[var(--gold-primary)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--gold-border)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                  alwaysCustomContextMenu
+                    ? 'translate-x-6 bg-[var(--cta-text)]'
+                    : 'translate-x-1 bg-[var(--text-muted)]'
+                }`}
+              />
+            </button>
           </div>
 
           {/* Live Preview */}
@@ -518,14 +704,44 @@ export function SettingsView({
             </div>
           </div>
 
+          <input
+            ref={zipFileInputRef}
+            type="file"
+            accept=".zip,application/zip"
+            onChange={(e) => void handleZipFilePicked(e)}
+            className="hidden"
+          />
+
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="button"
               disabled={!project}
-              onClick={onExportJson}
+              onClick={() => void onExportZip()}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 disabled:opacity-45 transition-all whitespace-nowrap"
             >
-              <Download className="w-4 h-4" />
+              <Archive className="w-4 h-4" />
+              <span>Завантажити ZIP-бекап</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={verifyingZip}
+              onClick={handleTriggerZipPicker}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] disabled:opacity-45 transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4 text-[var(--gold-primary)]" />
+              <span>
+                {verifyingZip ? 'Перевірка ZIP…' : 'Відновити з ZIP'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!project}
+              onClick={onExportJson}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] disabled:opacity-45 transition-colors whitespace-nowrap"
+            >
+              <Download className="w-4 h-4 text-[var(--gold-primary)]" />
               <span>Експортувати резервну копію (.json)</span>
             </button>
 
@@ -539,6 +755,14 @@ export function SettingsView({
             </button>
           </div>
         </OrnateCard>
+
+        {/* 2.25. Book Manuscript Export (Stage 6B) */}
+        <BookExportCard
+          project={project}
+          structure={structure}
+          chaptersMeta={chaptersMeta}
+          onExportBook={onExportBook}
+        />
 
         {/* 2.5. Project-Wide Changelog & Rollback (Stage 4) */}
         {project && (
@@ -663,6 +887,91 @@ export function SettingsView({
           setDeleteModalOpen(false);
         }}
         onCancel={() => setDeleteModalOpen(false)}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingZipRestore)}
+        title="Відновити проєкт із ZIP-архіву?"
+        danger={false}
+        confirmLabel="Відновити з ZIP"
+        description={
+          pendingZipRestore ? (
+            <div className="space-y-3">
+              <div className="p-3.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--text-muted)]">Книга:</span>
+                  <span className="text-sm font-medium text-[var(--text-primary)] truncate">
+                    «{pendingZipRestore.manifest.project_title}»
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Дата архіву:
+                  </span>
+                  <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                    {formatDateShortUk(pendingZipRestore.manifest.exported_at)}{' '}
+                    о{' '}
+                    {formatTimeShortUk(pendingZipRestore.manifest.exported_at)}
+                  </span>
+                </div>
+                <div className="pt-1.5 border-t border-[var(--gold-divider)] flex items-center gap-2 text-xs text-[var(--gold-primary)]">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Цілісність підтверджено (CRC-32 + SHA-256)</span>
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] tabular-nums">
+                  {pendingZipRestore.manifest.counts.chapters}{' '}
+                  {pluralizeUk(
+                    pendingZipRestore.manifest.counts.chapters,
+                    'розділ',
+                    'розділи',
+                    'розділів'
+                  )}{' '}
+                  • {pendingZipRestore.manifest.counts.entities}{' '}
+                  {pluralizeUk(
+                    pendingZipRestore.manifest.counts.entities,
+                    'сутність',
+                    'сутності',
+                    'сутностей'
+                  )}{' '}
+                  • {pendingZipRestore.manifest.counts.relations}{' '}
+                  {pluralizeUk(
+                    pendingZipRestore.manifest.counts.relations,
+                    "зв'язок",
+                    "зв'язки",
+                    "зв'язків"
+                  )}
+                </div>
+              </div>
+
+              {projects.some(
+                (p) => p.id === pendingZipRestore.snapshot.project.id
+              ) && (
+                <div className="p-3 rounded-md bg-[var(--danger-bg)] border border-[var(--danger-border)] flex items-start gap-2.5 text-xs text-[var(--danger-text)]">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    У робочому просторі вже існує книга з таким ID («
+                    {
+                      projects.find(
+                        (p) => p.id === pendingZipRestore.snapshot.project.id
+                      )?.title
+                    }
+                    »). Підтвердження перезапише її дані версією з цього
+                    ZIP-архіву.
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            ''
+          )
+        }
+        onConfirm={() => {
+          if (pendingZipRestore) {
+            void onRestoreZipSnapshot(pendingZipRestore.snapshot);
+          }
+          setPendingZipRestore(null);
+        }}
+        onCancel={() => setPendingZipRestore(null)}
       />
 
       <ChangelogModal

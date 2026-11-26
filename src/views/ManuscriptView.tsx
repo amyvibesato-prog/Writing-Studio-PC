@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeftRight,
   ArrowRight,
+  ArrowUp,
   Bookmark,
   Check,
   ChevronDown,
@@ -34,10 +36,12 @@ import {
   type ManuscriptStructure,
   type Part,
   type SaveStatus,
+  type ToastNotice,
   type WorldEntity,
   type WorldRelation,
   type WorldSchema,
 } from '../types/models';
+import '../types/desktopBridge';
 import {
   AtmosphericBannerBg,
   GearIcon,
@@ -63,6 +67,7 @@ import {
   TypographyMenu,
   type QuickSymbolAction,
 } from '../components/TypographyMenu';
+import { ManuscriptContextMenu } from '../components/ManuscriptContextMenu';
 import {
   formatHotkeyLabel,
   matchesHotkey,
@@ -102,6 +107,8 @@ interface ManuscriptViewProps {
   worldEntities: WorldEntity[];
   worldRelations: WorldRelation[];
   worldEntitiesCount: number;
+  aiExportsCount?: number;
+  pendingProposalsCount?: number;
   focusMode: boolean;
   onSetFocusMode: (enabled: boolean) => void;
   onSelectProject: (projectId: string) => void;
@@ -113,6 +120,7 @@ interface ManuscriptViewProps {
   onUpdateRelation: (relationId: string, payload: RelationFormPayload) => void;
   onToggleTheme: () => void;
   onUpdateSettings: (partial: Partial<EditorSettings>) => void;
+  onNotify?: (kind: ToastNotice['kind'], message: string) => void;
   onSelectChapter: (chapterId: string) => void;
   onChapterContentChange: (content: string) => void;
   onFlushChapterContent: () => void;
@@ -172,6 +180,8 @@ export function ManuscriptView({
   worldEntities,
   worldRelations,
   worldEntitiesCount,
+  aiExportsCount = 0,
+  pendingProposalsCount = 0,
   focusMode,
   onSetFocusMode,
   onSelectProject,
@@ -183,6 +193,7 @@ export function ManuscriptView({
   onUpdateRelation,
   onToggleTheme,
   onUpdateSettings,
+  onNotify,
   onSelectChapter,
   onChapterContentChange,
   onFlushChapterContent,
@@ -208,6 +219,16 @@ export function ManuscriptView({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [rightPaneOpen, setRightPaneOpen] = useState(true);
   const [typographyMenuOpen, setTypographyMenuOpen] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
+  const [contextMenuState, setContextMenuState] = useState<{
+    x: number;
+    y: number;
+    start: number;
+    end: number;
+    text: string;
+    misspelledWord?: string;
+    dictionarySuggestions?: string[];
+  } | null>(null);
   const [fragmentNotesExpanded, setFragmentNotesExpanded] = useState(true);
   const [chapterRelationsExpanded, setChapterRelationsExpanded] = useState(true);
 
@@ -258,9 +279,9 @@ export function ManuscriptView({
   );
 
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const editorScrollRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const newFragmentInputRef = useRef<HTMLTextAreaElement>(null);
-  const typographyToggleBtnRef = useRef<HTMLButtonElement>(null);
 
   const hotkeys = useMemo(
     () => normalizeEditorHotkeys(settings.hotkeys),
@@ -331,6 +352,7 @@ export function ManuscriptView({
   // Reset transient fragment selection/editing state when switching chapters
   useEffect(() => {
     setSelectionRange(null);
+    setContextMenuState(null);
     setAddingFragmentNote(null);
     setNewFragmentNoteText('');
     setAddSelectionHint(false);
@@ -339,6 +361,66 @@ export function ManuscriptView({
     setReanchorHintNoteId(null);
     setDeleteFragmentNoteTarget(null);
   }, [activeChapterId]);
+
+  // Optional native desktop (Electron) spellcheck context-menu bridge
+  useEffect(() => {
+    const bridge = window.writingStudioDesktop;
+    if (
+      !bridge?.onSpellcheckContextMenu ||
+      settings.customContextMenu === false ||
+      !activeChapter ||
+      !editorFocused
+    ) {
+      return;
+    }
+
+    const unsubscribe = bridge.onSpellcheckContextMenu((payload) => {
+      const textarea = editorRef.current;
+      if (!textarea || document.activeElement !== textarea) return;
+
+      const start = textarea.selectionStart ?? 0;
+      const end = textarea.selectionEnd ?? 0;
+      const hasSel = end > start;
+      const misspelledWord =
+        typeof payload.misspelledWord === 'string'
+          ? payload.misspelledWord.trim()
+          : '';
+      const dictionarySuggestions = Array.isArray(payload.dictionarySuggestions)
+        ? payload.dictionarySuggestions
+            .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+            .slice(0, 6)
+        : [];
+
+      if (
+        !misspelledWord &&
+        !hasSel &&
+        settings.alwaysCustomContextMenu !== true
+      ) {
+        return;
+      }
+
+      setContextMenuState((prev) => ({
+        x: typeof payload.x === 'number' ? payload.x : prev?.x ?? 0,
+        y: typeof payload.y === 'number' ? payload.y : prev?.y ?? 0,
+        start: prev?.start ?? start,
+        end: prev?.end ?? end,
+        text: prev?.text ?? (hasSel ? textarea.value.slice(start, end) : ''),
+        misspelledWord: misspelledWord || undefined,
+        dictionarySuggestions,
+      }));
+    });
+
+    return () => {
+      if (typeof unsubscribe === 'function') {
+        unsubscribe();
+      }
+    };
+  }, [
+    activeChapter,
+    editorFocused,
+    settings.alwaysCustomContextMenu,
+    settings.customContextMenu,
+  ]);
 
   // Auto-grow editor textarea height smoothly for comfortable reading/writing
   useEffect(() => {
@@ -496,19 +578,97 @@ export function ManuscriptView({
     }
   };
 
-  const insertQuickSymbol = (action: QuickSymbolAction) => {
+  const scrollEditorTo = (target: 'top' | 'bottom') => {
+    const scrollContainer =
+      editorScrollRef.current ??
+      editorRef.current?.closest('[data-editor-scroll="true"]') ??
+      null;
+    if (scrollContainer) {
+      scrollContainer.scrollTo({
+        top: target === 'top' ? 0 : scrollContainer.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
+    const textarea = editorRef.current;
+    if (textarea && textarea.scrollHeight > textarea.clientHeight) {
+      textarea.scrollTo({
+        top: target === 'top' ? 0 : textarea.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
+  };
+
+  const applyEditorReplacement = (
+    start: number,
+    end: number,
+    replacement: string,
+    nextSelStart: number,
+    nextSelEnd: number
+  ) => {
     const textarea = editorRef.current;
     if (!textarea || !activeChapter) return;
 
     const currentText = textarea.value;
-    const start = Math.max(
-      0,
-      Math.min(textarea.selectionStart ?? currentText.length, currentText.length)
-    );
-    const end = Math.max(
-      start,
-      Math.min(textarea.selectionEnd ?? start, currentText.length)
-    );
+    const safeStart = Math.max(0, Math.min(start, currentText.length));
+    const safeEnd = Math.max(safeStart, Math.min(end, currentText.length));
+    const expected =
+      currentText.slice(0, safeStart) +
+      replacement +
+      currentText.slice(safeEnd);
+
+    textarea.focus();
+    textarea.setSelectionRange(safeStart, safeEnd);
+
+    let appliedViaExec = false;
+    try {
+      if (typeof document.execCommand === 'function') {
+        appliedViaExec =
+          replacement === ''
+            ? document.execCommand('delete', false)
+            : document.execCommand('insertText', false, replacement);
+      }
+    } catch {
+      appliedViaExec = false;
+    }
+
+    if (!appliedViaExec || textarea.value !== expected) {
+      onChapterContentChange(expected);
+    }
+
+    requestAnimationFrame(() => {
+      const el = editorRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(nextSelStart, nextSelEnd);
+      if (nextSelEnd > nextSelStart) {
+        const nextSelected = el.value.slice(nextSelStart, nextSelEnd);
+        setSelectionRange(
+          nextSelected.trim().length > 0
+            ? { start: nextSelStart, end: nextSelEnd, text: nextSelected }
+            : null
+        );
+      } else {
+        setSelectionRange(null);
+      }
+    });
+  };
+
+  const insertQuickSymbol = (
+    action: QuickSymbolAction,
+    overrideRange?: { start: number; end: number }
+  ) => {
+    const textarea = editorRef.current;
+    if (!textarea || !activeChapter) return;
+
+    const currentText = textarea.value;
+    const rawStart = overrideRange
+      ? overrideRange.start
+      : textarea.selectionStart ?? currentText.length;
+    const rawEnd = overrideRange
+      ? overrideRange.end
+      : textarea.selectionEnd ?? rawStart;
+    const start = Math.max(0, Math.min(rawStart, currentText.length));
+    const end = Math.max(start, Math.min(rawEnd, currentText.length));
     const selected = currentText.slice(start, end);
 
     let replacement = '';
@@ -562,41 +722,183 @@ export function ManuscriptView({
       nextSelEnd = nextSelStart;
     }
 
-    const expected =
-      currentText.slice(0, start) + replacement + currentText.slice(end);
+    applyEditorReplacement(start, end, replacement, nextSelStart, nextSelEnd);
+  };
 
-    textarea.focus();
-    textarea.setSelectionRange(start, end);
+  const formatSelectionAsSubheading = (overrideRange?: {
+    start: number;
+    end: number;
+  }) => {
+    const textarea = editorRef.current;
+    if (!textarea || !activeChapter) return;
 
-    let appliedViaExec = false;
+    const currentText = textarea.value;
+    const rawStart = overrideRange
+      ? overrideRange.start
+      : textarea.selectionStart ?? currentText.length;
+    const rawEnd = overrideRange
+      ? overrideRange.end
+      : textarea.selectionEnd ?? rawStart;
+    const start = Math.max(0, Math.min(rawStart, currentText.length));
+    const end = Math.max(start, Math.min(rawEnd, currentText.length));
+
+    const before = currentText.slice(0, start);
+    const after = currentText.slice(end);
+
+    if (start === end) {
+      const prefix = before.length === 0 || before.endsWith('\n') ? '' : '\n';
+      const suffix =
+        after.length === 0 || after.startsWith('\n') ? '' : '\n';
+      const marker = '### ';
+      const replacement = `${prefix}${marker}${suffix}`;
+      const nextCursor = start + prefix.length + marker.length;
+      applyEditorReplacement(start, end, replacement, nextCursor, nextCursor);
+      return;
+    }
+
+    const cleanedTitle = currentText
+      .slice(start, end)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^#+\s*/, '');
+    if (!cleanedTitle) return;
+
+    const prefix = before.length === 0 || before.endsWith('\n') ? '' : '\n\n';
+    const suffix = after.length === 0 || after.startsWith('\n') ? '' : '\n\n';
+
+    const headingLine = `### ${cleanedTitle}`;
+    const replacement = `${prefix}${headingLine}${suffix}`;
+    const nextSelStart = start + prefix.length;
+    const nextSelEnd = nextSelStart + headingLine.length;
+
+    applyEditorReplacement(start, end, replacement, nextSelStart, nextSelEnd);
+  };
+
+  const handleEditorContextMenu = (
+    e: React.MouseEvent<HTMLTextAreaElement>
+  ) => {
+    if (settings.customContextMenu === false || e.shiftKey) return;
+    const textarea = editorRef.current;
+    if (!textarea || !activeChapter) return;
+
+    const start = textarea.selectionStart ?? 0;
+    const end = textarea.selectionEnd ?? 0;
+    const hasSel = end > start;
+    if (!hasSel && settings.alwaysCustomContextMenu !== true) return;
+
+    e.preventDefault();
+    setContextMenuState({
+      x: e.clientX,
+      y: e.clientY,
+      start,
+      end,
+      text: hasSel ? textarea.value.slice(start, end) : '',
+    });
+  };
+
+  const handleReplaceMisspelling = (replacement: string) => {
+    const bridge = window.writingStudioDesktop;
+    if (typeof bridge?.replaceMisspelling === 'function') {
+      bridge.replaceMisspelling(replacement);
+      return;
+    }
+    if (contextMenuState && contextMenuState.end > contextMenuState.start) {
+      const start = contextMenuState.start;
+      applyEditorReplacement(
+        start,
+        contextMenuState.end,
+        replacement,
+        start + replacement.length,
+        start + replacement.length
+      );
+    }
+  };
+
+  const handleAddWordToDictionary = (word: string) => {
+    const clean = word.trim();
+    if (!clean) return;
+    window.writingStudioDesktop?.addWordToDictionary?.(clean);
+    onNotify?.('success', `Слово «${clean}» додано до словника.`);
+  };
+
+  const copySelectionToClipboard = async (
+    start: number,
+    end: number,
+    text: string
+  ): Promise<boolean> => {
     try {
-      if (typeof document.execCommand === 'function') {
-        appliedViaExec = document.execCommand('insertText', false, replacement);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
       }
     } catch {
-      appliedViaExec = false;
+      // Fallback to execCommand below
     }
-
-    if (!appliedViaExec || textarea.value !== expected) {
-      onChapterContentChange(expected);
-    }
-
-    requestAnimationFrame(() => {
-      const el = editorRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(nextSelStart, nextSelEnd);
-      if (nextSelEnd > nextSelStart) {
-        const nextSelected = el.value.slice(nextSelStart, nextSelEnd);
-        setSelectionRange(
-          nextSelected.trim().length > 0
-            ? { start: nextSelStart, end: nextSelEnd, text: nextSelected }
-            : null
-        );
-      } else {
-        setSelectionRange(null);
+    const textarea = editorRef.current;
+    if (textarea) {
+      try {
+        textarea.focus();
+        textarea.setSelectionRange(start, end);
+        if (document.execCommand('copy')) {
+          return true;
+        }
+      } catch {
+        // Ignore
       }
-    });
+    }
+    return false;
+  };
+
+  const handleContextCopy = async () => {
+    if (!contextMenuState) return;
+    const ok = await copySelectionToClipboard(
+      contextMenuState.start,
+      contextMenuState.end,
+      contextMenuState.text
+    );
+    if (ok) {
+      onNotify?.('info', 'Скопійовано до буфера обміну.');
+    } else {
+      onNotify?.('warning', 'Не вдалося скопіювати. Скористайтесь Ctrl+C.');
+    }
+  };
+
+  const handleContextCut = async () => {
+    if (!contextMenuState) return;
+    const { start, end, text } = contextMenuState;
+    const ok = await copySelectionToClipboard(start, end, text);
+    if (!ok) {
+      onNotify?.('warning', 'Не вдалося скопіювати перед вирізанням. Скористайтесь Ctrl+X.');
+    }
+    applyEditorReplacement(start, end, '', start, start);
+  };
+
+  const handleContextPaste = async () => {
+    if (!contextMenuState) return;
+    const { start, end } = contextMenuState;
+    try {
+      if (
+        !navigator.clipboard ||
+        typeof navigator.clipboard.readText !== 'function'
+      ) {
+        onNotify?.('info', 'Скористайтесь Ctrl+V для вставки');
+        return;
+      }
+      const clipText = await navigator.clipboard.readText();
+      if (typeof clipText !== 'string') {
+        onNotify?.('info', 'Скористайтесь Ctrl+V для вставки');
+        return;
+      }
+      applyEditorReplacement(
+        start,
+        end,
+        clipText,
+        start + clipText.length,
+        start + clipText.length
+      );
+    } catch {
+      onNotify?.('info', 'Скористайтесь Ctrl+V для вставки');
+    }
   };
 
   const syncEditorSelection = () => {
@@ -788,7 +1090,6 @@ export function ManuscriptView({
           {/* Right: Typography Menu, Search, Focus Mode, Theme toggle, Inspector toggle, Settings */}
           <div className="relative z-10 flex items-center gap-2.5 shrink-0">
             <button
-              ref={typographyToggleBtnRef}
               type="button"
               onMouseDown={(e) => {
                 // Keep active text selection intact in the editor textarea
@@ -954,6 +1255,8 @@ export function ManuscriptView({
                 activeScreen="manuscript"
                 worldEntitiesCount={worldEntitiesCount}
                 worldRelationsCount={worldRelations.length}
+                aiExportsCount={aiExportsCount}
+                pendingProposalsCount={pendingProposalsCount}
                 onNavigate={(screen) => {
                   setDrawerOpen(false);
                   onNavigate(screen);
@@ -1258,7 +1561,6 @@ export function ManuscriptView({
             hasSelection={Boolean(selectionRange)}
             settings={settings}
             hotkeyCombo={hotkeys.toggleTypographyMenu}
-            toggleButtonRef={typographyToggleBtnRef}
             onInsertSymbol={insertQuickSymbol}
             onUpdateSettings={onUpdateSettings}
             onClose={() => setTypographyMenuOpen(false)}
@@ -1330,6 +1632,7 @@ export function ManuscriptView({
 
           {/* Scrollable Editorial Column */}
           <div
+            ref={editorScrollRef}
             data-editor-scroll="true"
             className="flex-1 overflow-y-auto px-6 sm:px-10 py-8"
           >
@@ -1364,10 +1667,15 @@ export function ManuscriptView({
                   ref={editorRef}
                   value={chapterContent}
                   onChange={(e) => onChapterContentChange(e.target.value)}
-                  onBlur={onFlushChapterContent}
+                  onFocus={() => setEditorFocused(true)}
+                  onBlur={() => {
+                    setEditorFocused(false);
+                    onFlushChapterContent();
+                  }}
                   onSelect={syncEditorSelection}
                   onMouseUp={syncEditorSelection}
                   onKeyUp={syncEditorSelection}
+                  onContextMenu={handleEditorContextMenu}
                   placeholder="Почніть писати розділ… Для підзаголовків у структурі інспектора використовуйте ### Назва підзаголовка."
                   spellCheck
                   className={`w-full resize-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 focus:outline-none overflow-hidden ${FONT_FAMILY_CLASS[settings.fontFamily]}`}
@@ -1409,10 +1717,11 @@ export function ManuscriptView({
             )}
           </div>
 
-          {/* Bottom Metrics Footer matching PC-Editor.jpg */}
+          {/* Bottom Metrics Footer matching PC-Editor.jpg + Quick Scroll Top/Bottom */}
           {activeChapter && (
-            <footer className="shrink-0 py-2.5 px-6 border-t border-[var(--gold-divider)]/60 bg-[var(--bg-canvas)] text-center text-xs text-[var(--text-muted)] tabular-nums">
-              <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5">
+            <footer className="shrink-0 py-2 px-4 sm:px-6 border-t border-[var(--gold-divider)]/60 bg-[var(--bg-canvas)] text-xs text-[var(--text-muted)] tabular-nums flex items-center justify-between gap-3">
+              <div className="hidden sm:block w-[60px] shrink-0" aria-hidden="true" />
+              <div className="flex-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-center">
                 {!focusMode && selectionRange && (
                   <>
                     <button
@@ -1455,6 +1764,28 @@ export function ManuscriptView({
                 >
                   {footerAutosaveLabel}
                 </span>
+              </div>
+              <div className="shrink-0 flex items-center gap-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => scrollEditorTo('top')}
+                  title="На початок розділу"
+                  aria-label="На початок розділу"
+                  className="w-7 h-7 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)]/80 hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--gold-primary)] inline-flex items-center justify-center transition-colors"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => scrollEditorTo('bottom')}
+                  title="В кінець розділу"
+                  aria-label="В кінець розділу"
+                  className="w-7 h-7 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)]/80 hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--gold-primary)] inline-flex items-center justify-center transition-colors"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
               </div>
             </footer>
           )}
@@ -2179,6 +2510,118 @@ export function ManuscriptView({
           setDeleteFragmentNoteTarget(null);
         }}
         onCancel={() => setDeleteFragmentNoteTarget(null)}
+      />
+
+      <ManuscriptContextMenu
+        open={Boolean(contextMenuState)}
+        x={contextMenuState?.x ?? 0}
+        y={contextMenuState?.y ?? 0}
+        hasSelection={Boolean(
+          contextMenuState && contextMenuState.end > contextMenuState.start
+        )}
+        misspelledWord={contextMenuState?.misspelledWord}
+        dictionarySuggestions={contextMenuState?.dictionarySuggestions}
+        typographyHotkeyLabel={formatHotkeyLabel(hotkeys.toggleTypographyMenu)}
+        searchHotkeyLabel={formatHotkeyLabel(hotkeys.toggleSearch)}
+        onClose={() => setContextMenuState(null)}
+        onReplaceMisspelling={handleReplaceMisspelling}
+        onAddWordToDictionary={handleAddWordToDictionary}
+        onWrapGuillemets={() => {
+          if (contextMenuState) {
+            insertQuickSymbol('guillemets', {
+              start: contextMenuState.start,
+              end: contextMenuState.end,
+            });
+          }
+        }}
+        onWrapQuotes={() => {
+          if (contextMenuState) {
+            insertQuickSymbol('quotes', {
+              start: contextMenuState.start,
+              end: contextMenuState.end,
+            });
+          }
+        }}
+        onMakeSubheading={() => {
+          if (contextMenuState) {
+            formatSelectionAsSubheading({
+              start: contextMenuState.start,
+              end: contextMenuState.end,
+            });
+          }
+        }}
+        onInsertSceneBreak={() => {
+          if (contextMenuState) {
+            insertQuickSymbol('scenebreak', {
+              start: contextMenuState.start,
+              end: contextMenuState.end,
+            });
+          }
+        }}
+        onInsertEmDash={() => {
+          if (contextMenuState) {
+            insertQuickSymbol('emdash', {
+              start: contextMenuState.start,
+              end: contextMenuState.end,
+            });
+          }
+        }}
+        onInsertEllipsis={() => {
+          if (contextMenuState) {
+            insertQuickSymbol('ellipsis', {
+              start: contextMenuState.start,
+              end: contextMenuState.end,
+            });
+          }
+        }}
+        onCreateFragmentNote={() => {
+          if (!activeChapter || !contextMenuState) return;
+          if (!contextMenuState.text.trim()) {
+            onNotify?.(
+              'warning',
+              'Виділіть непорожній фрагмент тексту для нотатки.'
+            );
+            return;
+          }
+          if (focusMode) {
+            onSetFocusMode(false);
+          }
+          setSelectionRange({
+            start: contextMenuState.start,
+            end: contextMenuState.end,
+            text: contextMenuState.text,
+          });
+          setRightPaneOpen(true);
+          setFragmentNotesExpanded(true);
+          setAddSelectionHint(false);
+          setAddingFragmentNote({
+            start: contextMenuState.start,
+            end: contextMenuState.end,
+            quote: contextMenuState.text,
+          });
+          setNewFragmentNoteText('');
+          setTimeout(() => {
+            newFragmentInputRef.current?.focus();
+          }, 40);
+        }}
+        onFindInChapter={() => {
+          if (!activeChapter || !contextMenuState) return;
+          const needle = contextMenuState.text.replace(/\r?\n/g, ' ').trim();
+          setSearchOpen(true);
+          if (needle) {
+            setSearchQuery(needle);
+          }
+          setTimeout(() => {
+            searchInputRef.current?.focus();
+            searchInputRef.current?.select();
+          }, 20);
+        }}
+        onOpenTypographyMenu={() => {
+          setTypographyMenuOpen(true);
+        }}
+        onCopy={() => void handleContextCopy()}
+        onCut={() => void handleContextCut()}
+        onPaste={() => void handleContextPaste()}
       />
     </div>
   );

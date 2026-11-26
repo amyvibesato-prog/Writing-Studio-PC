@@ -41,6 +41,7 @@ const TARGET_FILTER_OPTIONS: CustomSelectOption[] = [
   { value: 'ALL', label: 'Усі об’єкти' },
   { value: 'entity', label: 'Сутності світу' },
   { value: 'relation', label: "Зв'язки" },
+  { value: 'schema', label: 'Схема світу' },
 ];
 
 const ACTOR_FILTER_OPTIONS: CustomSelectOption[] = [
@@ -202,9 +203,8 @@ export function ChangelogModal({
                   Змін ще не зафіксовано
                 </p>
                 <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto leading-relaxed">
-                  Після збереження редагувань у картках сутностей або зв’язків тут
-                  з’являться записи формату «Було → Стало» з можливістю відкату
-                  окремого поля.
+                  Після збереження редагувань у картках сутностей, зв’язків або
+                  схемі світу тут з’являться записи формату «Було → Стало».
                 </p>
               </div>
             ) : filteredEntries.length === 0 ? (
@@ -244,12 +244,18 @@ export function ChangelogModal({
                               >
                                 ·
                               </span>
-                              <span className="text-xs text-[var(--gold-primary)] truncate max-w-[260px]">
-                                {entry.targetType === 'entity'
-                                  ? 'Сутність'
-                                  : "Зв'язок"}
-                                : {entry.targetLabel}
-                              </span>
+                              {entry.targetType === 'schema' ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] text-[11px] font-medium text-[var(--gold-primary)]">
+                                  Схема світу
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[var(--gold-primary)] truncate max-w-[260px]">
+                                  {entry.targetType === 'entity'
+                                    ? 'Сутність'
+                                    : "Зв'язок"}
+                                  : {entry.targetLabel}
+                                </span>
+                              )}
                             </>
                           )}
                         </div>
@@ -282,14 +288,20 @@ export function ChangelogModal({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setConfirmEntry(entry)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                        <span>Відкотити поле</span>
-                      </button>
+                      {entry.targetType === 'schema' ? (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md border border-[var(--gold-divider)]/80 bg-[var(--bg-surface)]/70 text-[11px] text-[var(--text-muted)] whitespace-nowrap shrink-0">
+                          Структурна зміна
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmEntry(entry)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
+                          <span>Відкотити поле</span>
+                        </button>
+                      )}
                     </div>
 
                     {/* Було -> Стало Diff Preview */}

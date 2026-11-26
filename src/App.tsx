@@ -8,7 +8,7 @@ import { DashboardView } from './views/DashboardView';
 import { ManuscriptView } from './views/ManuscriptView';
 import { WorldView } from './views/WorldView';
 import { RelationsView } from './views/RelationsView';
-import { PlaceholderView } from './views/PlaceholderView';
+import { AiAnalysisView } from './views/AiAnalysisView';
 import { SettingsView } from './views/SettingsView';
 
 export default function App() {
@@ -96,6 +96,10 @@ export default function App() {
               onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
               worldEntitiesCount={store.worldEntities.length}
               worldRelationsCount={store.worldRelations.length}
+              aiExportsCount={store.aiExports.length}
+              pendingProposalsCount={
+                store.aiProposals.filter((p) => p.status === 'PENDING').length
+              }
             />
           )}
 
@@ -111,6 +115,10 @@ export default function App() {
                 store.worldSchema.categories.filter((c) => !c.archived).length
               }
               worldRelationsCount={store.worldRelations.length}
+              aiExportsCount={store.aiExports.length}
+              pendingProposalsCount={
+                store.aiProposals.filter((p) => p.status === 'PENDING').length
+              }
               theme={store.settings.theme}
               onToggleTheme={store.toggleTheme}
               onNavigate={handleNavigate}
@@ -142,6 +150,10 @@ export default function App() {
               worldEntities={store.worldEntities}
               worldRelations={store.worldRelations}
               worldEntitiesCount={store.worldEntities.length}
+              aiExportsCount={store.aiExports.length}
+              pendingProposalsCount={
+                store.aiProposals.filter((p) => p.status === 'PENDING').length
+              }
               focusMode={focusMode}
               onSetFocusMode={setFocusMode}
               onSelectProject={(id) => void store.selectProject(id)}
@@ -157,6 +169,7 @@ export default function App() {
               }
               onToggleTheme={store.toggleTheme}
               onUpdateSettings={(partial) => void store.updateSettings(partial)}
+              onNotify={(kind, msg) => store.pushToast(kind, msg)}
               onSelectChapter={(id) => void store.selectChapter(id)}
               onChapterContentChange={store.handleChapterContentChange}
               onFlushChapterContent={() => void store.flushChapterContent()}
@@ -255,19 +268,41 @@ export default function App() {
           )}
 
           {store.activeScreen === 'analysis' && (
-            <PlaceholderView
-              screen="analysis"
+            <AiAnalysisView
+              project={store.activeProject}
+              structure={store.structure}
+              chaptersMeta={store.chaptersMeta}
+              worldSchema={store.worldSchema}
+              worldEntities={store.worldEntities}
+              worldRelations={store.worldRelations}
+              aiExports={store.aiExports}
+              aiImports={store.aiImports}
+              aiProposals={store.aiProposals}
+              activeIssuedExport={store.activeIssuedExport}
+              theme={store.settings.theme}
+              onToggleTheme={store.toggleTheme}
               onNavigate={handleNavigate}
+              onCreateExport={store.createAiExportPackage}
+              onUpdatePermissions={store.updateAiPermissions}
+              onImportAiResponse={store.importAiResponseJson}
+              onAcceptProposal={store.acceptAiProposal}
+              onRejectProposal={store.rejectAiProposal}
+              onPostponeProposal={store.postponeAiProposal}
+              onRollbackSession={store.rollbackAiImportSession}
+              onOpenChapter={(id) => void store.openChapterInEditor(id)}
+              onOpenEntity={(id) => void store.openEntityInWorld(id)}
               onOpenMdImport={() => {
                 setMdImportNewBook(false);
                 setMdImportModalOpen(true);
               }}
+              onNotify={(kind, msg) => store.pushToast(kind, msg)}
             />
           )}
 
           {store.activeScreen === 'settings' && (
             <SettingsView
               project={store.activeProject}
+              projects={store.projects}
               settings={store.settings}
               storageMode={store.storageMode}
               storageLabel={store.storageLabel}
@@ -275,14 +310,21 @@ export default function App() {
               changelog={store.changelog}
               worldSchema={store.worldSchema}
               worldEntities={store.worldEntities}
+              structure={store.structure}
               chaptersMeta={store.chaptersMeta}
+              onExportBook={store.exportBookManuscript}
               onRollbackChangelog={store.rollbackChangelogEntry}
               onUpdateSettings={(partial) => void store.updateSettings(partial)}
               onNotifyWarning={(msg) => store.pushToast('warning', msg)}
+              onNotifyError={(msg) => store.pushToast('error', msg)}
               onConnectLocalFolder={() => void store.connectLocalFolder()}
               onSwitchToIndexedDb={() => void store.switchToIndexedDb()}
               onExportJson={() => void store.exportJsonBackup()}
               onImportJson={triggerJsonImport}
+              onExportZip={() => void store.exportProjectZip()}
+              onRestoreZipSnapshot={(snap) =>
+                void store.restoreVerifiedProjectSnapshot(snap)
+              }
               onUpdateProjectMeta={(data) => void store.updateProjectMeta(data)}
               onDeleteProject={(id) => void store.deleteProject(id)}
             />

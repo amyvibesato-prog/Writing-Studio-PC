@@ -30,6 +30,8 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   worldEntitiesCount?: number;
   worldRelationsCount?: number;
+  aiExportsCount?: number;
+  pendingProposalsCount?: number;
 }
 
 interface NavItem {
@@ -81,6 +83,8 @@ export function Sidebar({
   onToggleCollapse,
   worldEntitiesCount = 0,
   worldRelationsCount = 0,
+  aiExportsCount = 0,
+  pendingProposalsCount = 0,
 }: SidebarProps) {
   const isRail = compactRail || collapsed;
 
@@ -220,6 +224,10 @@ export function Sidebar({
                 ? worldEntitiesCount
                 : item.id === 'relations'
                 ? worldRelationsCount
+                : item.id === 'analysis'
+                ? pendingProposalsCount > 0
+                  ? pendingProposalsCount
+                  : aiExportsCount
                 : item.count;
             return (
               <button

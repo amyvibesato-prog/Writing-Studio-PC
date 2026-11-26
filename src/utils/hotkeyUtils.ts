@@ -238,11 +238,14 @@ export function normalizeEditorSettings(raw: unknown): EditorSettings {
       clampNumber(obj.lineHeight, DEFAULT_EDITOR_SETTINGS.lineHeight, 1.4, 2.0).toFixed(2)
     ),
     maxWidth: Math.round(
-      clampNumber(obj.maxWidth, DEFAULT_EDITOR_SETTINGS.maxWidth, 640, 920)
+      clampNumber(obj.maxWidth, DEFAULT_EDITOR_SETTINGS.maxWidth, 640, 1500)
     ),
     scale: Math.round(
       clampNumber(obj.scale, DEFAULT_EDITOR_SETTINGS.scale ?? 100, 85, 130)
     ),
+    typographyMenuAutoClose: obj.typographyMenuAutoClose !== false,
+    customContextMenu: obj.customContextMenu !== false,
+    alwaysCustomContextMenu: obj.alwaysCustomContextMenu === true,
     hotkeys: normalizeEditorHotkeys(obj.hotkeys),
   };
 }

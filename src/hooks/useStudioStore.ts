@@ -2,9 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createDefaultWorldSchema,
   DEFAULT_EDITOR_SETTINGS,
+  normalizeAiPermissions,
   type ActiveScreen,
   type ActivityEvent,
   type ActivityEventType,
+  type AiExportPackageV2,
+  type AiExportRecord,
+  type AiExportSelection,
+  type AiImportAppliedSnapshot,
+  type AiImportSession,
+  type AiProjectPermissions,
+  type AiProposal,
   type BookProject,
   type ChangelogEntry,
   type ChapterMeta,
@@ -15,6 +23,7 @@ import {
   type KnowledgePerspective,
   type ManuscriptStructure,
   type Part,
+  type ProjectSnapshot,
   type ProvenanceStatus,
   type RelationDirection,
   type RelationHistoryEntry,
@@ -49,7 +58,9 @@ import {
   buildRelationTargetLabel,
   diffWorldEntities,
   diffWorldRelations,
+  diffWorldSchemas,
   ENTITY_CORE_PROVENANCE_FIELDS,
+  getEntityFieldProvenance,
 } from '../utils/provenanceUtils';
 import {
   createFragmentNoteFromSelection,
@@ -57,8 +68,40 @@ import {
   reconcileChapterFragmentNotes,
 } from '../utils/fragmentNoteUtils';
 import { normalizeEditorSettings } from '../utils/hotkeyUtils';
+import { buildAiExportV2 } from '../utils/aiProtocolExport';
+import {
+  applyFieldUpdateToEntity,
+  applyFieldUpdateToRelation,
+  buildEntityCreatedChangelogEntries,
+  buildEntityFromCreateProposal,
+  buildRelationCreatedChangelogEntries,
+  buildRelationFromCreateProposal,
+  computeSafeSessionRollback,
+  readEntityFieldValue,
+  readRelationFieldValue,
+  recomputeSessionSummary,
+  validateAndParseAiImportPackage,
+} from '../utils/aiProtocolImport';
+import {
+  buildBookExportFilename,
+  buildBookMarkdown,
+  buildBookPlainText,
+  buildBookPrintHtml,
+  computeBookExportPreviewStats,
+  printBookAsPdf,
+  triggerTextFileDownload,
+  type BookExportFormat,
+  type BookExportOptions,
+} from '../utils/bookExport';
+import { buildProjectZipBackup } from '../utils/zipArchive';
 
 const AUTOSAVE_DELAY_MS = 600;
+
+export interface ActiveIssuedAiExport {
+  record: AiExportRecord;
+  pkg: AiExportPackageV2;
+  jsonString: string;
+}
 
 interface PendingContentSave {
   projectId: string;
@@ -110,6 +153,11 @@ export function useStudioStore() {
   const [worldRelations, setWorldRelations] = useState<WorldRelation[]>([]);
   const [changelog, setChangelog] = useState<ChangelogEntry[]>([]);
   const [fragmentNotes, setFragmentNotes] = useState<FragmentNote[]>([]);
+  const [aiExports, setAiExports] = useState<AiExportRecord[]>([]);
+  const [aiImports, setAiImports] = useState<AiImportSession[]>([]);
+  const [aiProposals, setAiProposals] = useState<AiProposal[]>([]);
+  const [activeIssuedExport, setActiveIssuedExport] =
+    useState<ActiveIssuedAiExport | null>(null);
   const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
@@ -131,6 +179,9 @@ export function useStudioStore() {
   const worldSchemaRef = useRef<WorldSchema>(worldSchema);
   const changelogRef = useRef<ChangelogEntry[]>(changelog);
   const fragmentNotesRef = useRef<FragmentNote[]>(fragmentNotes);
+  const aiExportsRef = useRef<AiExportRecord[]>(aiExports);
+  const aiImportsRef = useRef<AiImportSession[]>(aiImports);
+  const aiProposalsRef = useRef<AiProposal[]>(aiProposals);
   const chapterContentRef = useRef<string>(chapterContent);
   const persistedEntitiesSnapshotRef = useRef<Map<string, WorldEntity>>(
     new Map()
@@ -167,6 +218,18 @@ export function useStudioStore() {
   useEffect(() => {
     fragmentNotesRef.current = fragmentNotes;
   }, [fragmentNotes]);
+
+  useEffect(() => {
+    aiExportsRef.current = aiExports;
+  }, [aiExports]);
+
+  useEffect(() => {
+    aiImportsRef.current = aiImports;
+  }, [aiImports]);
+
+  useEffect(() => {
+    aiProposalsRef.current = aiProposals;
+  }, [aiProposals]);
 
   useEffect(() => {
     chapterContentRef.current = chapterContent;
@@ -504,6 +567,10 @@ export function useStudioStore() {
         setWorldRelations([]);
         setChangelog([]);
         setFragmentNotes([]);
+        setAiExports([]);
+        setAiImports([]);
+        setAiProposals([]);
+        setActiveIssuedExport(null);
         persistedEntitiesSnapshotRef.current = new Map();
         setActiveEntityId(null);
         setLastSavedAt(null);
@@ -520,6 +587,9 @@ export function useStudioStore() {
         loadedRelations,
         loadedChangelog,
         loadedFragmentNotes,
+        loadedAiExports,
+        loadedAiImports,
+        loadedAiProposals,
       ] = await Promise.all([
         adapter.getStructure(project.id),
         adapter.listChaptersMeta(project.id),
@@ -530,6 +600,9 @@ export function useStudioStore() {
         adapter.listWorldRelations(project.id),
         adapter.listChangelog(project.id),
         adapter.listFragmentNotes(project.id),
+        adapter.listAiExports(project.id),
+        adapter.listAiImports(project.id),
+        adapter.listAiProposals(project.id),
       ]);
 
       setActiveProject(project);
@@ -542,6 +615,10 @@ export function useStudioStore() {
       setWorldRelations(loadedRelations);
       setChangelog(loadedChangelog);
       setFragmentNotes(loadedFragmentNotes);
+      setAiExports(loadedAiExports);
+      setAiImports(loadedAiImports);
+      setAiProposals(loadedAiProposals);
+      setActiveIssuedExport(null);
       persistedEntitiesSnapshotRef.current = new Map(
         loadedEntities.map((e) => [e.id, e])
       );
@@ -1079,6 +1156,28 @@ export function useStudioStore() {
             worldRelationsRef.current = nextRelations;
             setWorldRelations(nextRelations);
           }
+
+          // Safely clear sourceChapterId from entities referencing deleted chapters (never delete entity)
+          const touchedEntities: WorldEntity[] = [];
+          const nextEntities = worldEntitiesRef.current.map((ent) => {
+            if (!ent.sourceChapterId || !removedIds.has(ent.sourceChapterId)) {
+              return ent;
+            }
+            const cleaned: WorldEntity = {
+              ...ent,
+              sourceChapterId: null,
+              version: Math.max(1, ent.version) + 1,
+              updatedAt: now,
+            };
+            touchedEntities.push(cleaned);
+            persistedEntitiesSnapshotRef.current.set(cleaned.id, cleaned);
+            return cleaned;
+          });
+          if (touchedEntities.length > 0) {
+            await adapter.saveAllWorldEntities(proj.id, touchedEntities);
+            worldEntitiesRef.current = nextEntities;
+            setWorldEntities(nextEntities);
+          }
         }
 
         setStructure(nextStructure);
@@ -1407,6 +1506,26 @@ export function useStudioStore() {
           setWorldRelations(nextRelations);
         }
 
+        // Safely clear sourceChapterId on any WorldEntity referencing deleted chapter (never delete entity)
+        const touchedEntities: WorldEntity[] = [];
+        const nextEntities = worldEntitiesRef.current.map((ent) => {
+          if (ent.sourceChapterId !== chapterId) return ent;
+          const cleaned: WorldEntity = {
+            ...ent,
+            sourceChapterId: null,
+            version: Math.max(1, ent.version) + 1,
+            updatedAt: now,
+          };
+          touchedEntities.push(cleaned);
+          persistedEntitiesSnapshotRef.current.set(cleaned.id, cleaned);
+          return cleaned;
+        });
+        if (touchedEntities.length > 0) {
+          await adapter.saveAllWorldEntities(proj.id, touchedEntities);
+          worldEntitiesRef.current = nextEntities;
+          setWorldEntities(nextEntities);
+        }
+
         const remainingMetas = chaptersMeta.filter((c) => c.id !== chapterId);
         setStructure(nextStructure);
         setChaptersMeta(remainingMetas);
@@ -1676,6 +1795,194 @@ export function useStudioStore() {
       }
     },
     [flushAllPending, loadProjectData, pushToast]
+  );
+
+  // Stage 6C: Full Project ZIP Backup & Verified Restore
+  const exportProjectZip = useCallback(async () => {
+    await flushAllPending();
+    const adapter = adapterRef.current;
+    const proj = activeProjectRef.current;
+    if (!adapter || !proj) return;
+
+    try {
+      const snapshot = await adapter.exportProjectSnapshot(proj.id);
+      const { blob } = await buildProjectZipBackup(snapshot);
+      const url = URL.createObjectURL(blob);
+      const safeName =
+        proj.title
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+          .replace(/^-+|-+$/g, '') || 'book';
+      const dateTag = new Date().toISOString().slice(0, 10);
+      const filename = `${safeName}-backup-${dateTag}.zip`;
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      await recordEvent(
+        proj.id,
+        'json_exported',
+        `Експортовано ZIP-архів проєкту (${filename})`
+      );
+      pushToast('success', `ZIP-бекап «${filename}» успішно збережено.`);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? `Помилка створення ZIP-бекапу: ${err.message}`
+          : 'Не вдалося створити ZIP-бекап проєкту.'
+      );
+    }
+  }, [flushAllPending, pushToast, recordEvent]);
+
+  const restoreVerifiedProjectSnapshot = useCallback(
+    async (snapshot: ProjectSnapshot) => {
+      await flushAllPending();
+      const adapter = adapterRef.current;
+      if (!adapter) return;
+
+      try {
+        const restored = await adapter.importProjectSnapshot(snapshot);
+        const updatedList = await adapter.listProjects();
+        setProjects(updatedList);
+        await loadProjectData(adapter, restored);
+        setActiveScreen('dashboard');
+        pushToast(
+          'success',
+          `Проєкт «${restored.title}» успішно відновлено з перевіреного ZIP-архіву.`
+        );
+      } catch (err) {
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка відновлення з ZIP: ${err.message}`
+            : 'Не вдалося відновити проєкт із ZIP-архіву.'
+        );
+      }
+    },
+    [flushAllPending, loadProjectData, pushToast]
+  );
+
+  // Stage 6B: Offline Book Manuscript Export (.md / .txt / .html / Print-PDF)
+  const exportBookManuscript = useCallback(
+    async (format: BookExportFormat, options: BookExportOptions) => {
+      await flushAllPending();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const stats = computeBookExportPreviewStats(
+        structure,
+        chaptersMeta,
+        options.chapterFilter
+      );
+      if (stats.chaptersCount === 0) {
+        pushToast(
+          'warning',
+          options.chapterFilter === 'ready_only'
+            ? 'Немає розділів зі статусом «Готово» для експорту книги.'
+            : 'У книзі немає розділів для експорту.'
+        );
+        return;
+      }
+
+      try {
+        // Strictly load ONLY pure chapter Markdown content — never ChapterNote or FragmentNote
+        const chaptersContent: Record<string, string> = {};
+        for (const group of stats.orderedParts) {
+          for (const ch of group.chapters) {
+            const rawContent = await adapter.getChapterContent(proj.id, ch.id);
+            chaptersContent[ch.id] = rawContent ?? '';
+          }
+        }
+
+        const buildInput = {
+          project: proj,
+          structure,
+          chaptersMeta,
+          chaptersContent,
+          options,
+        };
+
+        if (format === 'md') {
+          const mdText = buildBookMarkdown(buildInput);
+          const filename = buildBookExportFilename(proj.title, 'md');
+          triggerTextFileDownload(
+            mdText,
+            filename,
+            'text/markdown;charset=utf-8'
+          );
+          pushToast('success', `Рукопис книги збережено у файл «${filename}».`);
+          return;
+        }
+
+        if (format === 'txt') {
+          const txtContent = buildBookPlainText(buildInput);
+          const filename = buildBookExportFilename(proj.title, 'txt');
+          triggerTextFileDownload(
+            txtContent,
+            filename,
+            'text/plain;charset=utf-8'
+          );
+          pushToast('success', `Рукопис книги збережено у файл «${filename}».`);
+          return;
+        }
+
+        if (format === 'html') {
+          const htmlDoc = buildBookPrintHtml(buildInput);
+          const filename = buildBookExportFilename(proj.title, 'html');
+          triggerTextFileDownload(
+            htmlDoc,
+            filename,
+            'text/html;charset=utf-8'
+          );
+          pushToast(
+            'success',
+            `Друковану версію книги збережено у файл «${filename}».`
+          );
+          return;
+        }
+
+        if (format === 'print_pdf') {
+          const htmlDoc = buildBookPrintHtml(buildInput);
+          const printRes = printBookAsPdf(htmlDoc);
+          if (!printRes.ok) {
+            const fallbackFilename = buildBookExportFilename(
+              proj.title,
+              'html'
+            );
+            triggerTextFileDownload(
+              htmlDoc,
+              fallbackFilename,
+              'text/html;charset=utf-8'
+            );
+            pushToast(
+              'info',
+              printRes.error ||
+                `Збережено «${fallbackFilename}» — відкрийте файл у браузері та натисніть Ctrl+P для збереження у PDF.`
+            );
+          } else {
+            pushToast(
+              'info',
+              'Відкрито системне вікно друку. Оберіть «Зберегти як PDF» для експорту у PDF.'
+            );
+          }
+        }
+      } catch (err) {
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка експорту книги: ${err.message}`
+            : 'Не вдалося експортувати рукопис книги.'
+        );
+      }
+    },
+    [chaptersMeta, flushAllPending, pushToast, structure]
   );
 
   // World Encyclopedia CRUD (Stage 2A)
@@ -2021,11 +2328,26 @@ export function useStudioStore() {
         updatedAt: now,
       };
 
+      const schemaDiffs = diffWorldSchemas(
+        prevSchema,
+        nextSchema,
+        proj.id,
+        'USER',
+        now
+      );
+
       try {
         setSaveStatus('saving');
         worldSchemaRef.current = nextSchema;
         setWorldSchema(nextSchema);
         await adapter.saveWorldSchema(proj.id, nextSchema);
+
+        if (schemaDiffs.length > 0) {
+          await adapter.appendChangelogEntries(proj.id, schemaDiffs);
+          const nextChangelog = [...schemaDiffs, ...changelogRef.current];
+          changelogRef.current = nextChangelog;
+          setChangelog(nextChangelog);
+        }
 
         const updatedProj: BookProject = { ...proj, updatedAt: now };
         await adapter.saveProject(updatedProj);
@@ -2091,9 +2413,23 @@ export function useStudioStore() {
         return entity;
       });
 
+      const schemaDiffs = diffWorldSchemas(
+        prevSchema,
+        nextSchema,
+        proj.id,
+        'USER',
+        now
+      );
+
       try {
         setSaveStatus('saving');
         await adapter.saveWorldSchema(proj.id, nextSchema);
+        if (schemaDiffs.length > 0) {
+          await adapter.appendChangelogEntries(proj.id, schemaDiffs);
+          const nextChangelog = [...schemaDiffs, ...changelogRef.current];
+          changelogRef.current = nextChangelog;
+          setChangelog(nextChangelog);
+        }
         if (affectedEntities.length > 0) {
           await adapter.saveAllWorldEntities(proj.id, affectedEntities);
         }
@@ -2418,6 +2754,14 @@ export function useStudioStore() {
 
       const now = new Date().toISOString();
 
+      if (entry.targetType === 'schema') {
+        pushToast(
+          'info',
+          'Структурні записи схеми світу є інформаційними та не підлягають точковому відкату.'
+        );
+        return false;
+      }
+
       if (entry.targetType === 'entity') {
         const target = worldEntitiesRef.current.find(
           (e) => e.id === entry.targetId
@@ -2727,6 +3071,881 @@ export function useStudioStore() {
     [pushToast]
   );
 
+  // ============================================================================
+  // Stage 5A: AI Protocol v2.0 Export, Immutable Registry & Permissions
+  // ============================================================================
+  const createAiExportPackage = useCallback(
+    async (selection: AiExportSelection): Promise<ActiveIssuedAiExport | null> => {
+      await flushAllPending();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return null;
+
+      try {
+        setSaveStatus('saving');
+        const allMetas = chaptersMetaRef.current;
+        const targetIds =
+          selection.scope === 'full'
+            ? allMetas.map((c) => c.id)
+            : selection.chapterIds;
+
+        const chaptersContent: Record<string, string> = {};
+        for (const chId of targetIds) {
+          chaptersContent[chId] = await adapter.getChapterContent(proj.id, chId);
+        }
+
+        const built = await buildAiExportV2({
+          project: proj,
+          structure,
+          chaptersMeta: allMetas,
+          chaptersContent,
+          worldSchema: worldSchemaRef.current,
+          worldEntities: worldEntitiesRef.current,
+          worldRelations: worldRelationsRef.current,
+          aiImports: aiImportsRef.current,
+          aiProposals: aiProposalsRef.current,
+          selection,
+        });
+
+        // Persist immutable record to Export Registry FIRST before issuing UI payload
+        await adapter.saveAiExport(proj.id, built.record);
+
+        const nextExports = [built.record, ...aiExportsRef.current];
+        aiExportsRef.current = nextExports;
+        setAiExports(nextExports);
+
+        const issued: ActiveIssuedAiExport = {
+          record: built.record,
+          pkg: built.pkg,
+          jsonString: built.jsonString,
+        };
+        setActiveIssuedExport(issued);
+        setLastSavedAt(built.record.created_at);
+        setSaveStatus('saved');
+
+        await recordEvent(
+          proj.id,
+          'ai_export_created',
+          `Сформовано AI-пакет v2.0 (${built.record.export_id}): ${built.record.counts.chapters} розд., ${built.record.counts.entities} сутн., ${built.record.counts.relations} зв.`
+        );
+        pushToast(
+          'success',
+          `Пакет ${built.record.export_id} зафіксовано в локальному реєстрі.`
+        );
+        return issued;
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка формування AI-пакета: ${err.message}`
+            : 'Не вдалося сформувати пакет протоколу AI v2.0.'
+        );
+        return null;
+      }
+    },
+    [flushAllPending, pushToast, recordEvent, structure]
+  );
+
+  const updateAiPermissions = useCallback(
+    async (
+      nextOrUpdater:
+        | AiProjectPermissions
+        | ((prev: AiProjectPermissions) => AiProjectPermissions),
+      actionLabel = 'Оновлено дозволи ШІ'
+    ) => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const now = new Date().toISOString();
+      const prevPerms = normalizeAiPermissions(proj.aiPermissions);
+      const rawNext =
+        typeof nextOrUpdater === 'function'
+          ? nextOrUpdater(prevPerms)
+          : nextOrUpdater;
+      const nextPerms: AiProjectPermissions = {
+        ...normalizeAiPermissions(rawNext),
+        updatedAt: now,
+      };
+
+      const updatedProj: BookProject = {
+        ...proj,
+        aiPermissions: nextPerms,
+        updatedAt: now,
+      };
+
+      const summarizePerms = (p: AiProjectPermissions) => ({
+        allowCreateEntities: p.allowCreateEntities,
+        allowUpdateEntities: p.allowUpdateEntities,
+        allowCreateRelations: p.allowCreateRelations,
+        allowUpdateRelations: p.allowUpdateRelations,
+        allowedEntityCategories: p.allowedEntityCategories,
+        source: p.source,
+      });
+
+      const changelogEntry: ChangelogEntry = {
+        id: createId('chg'),
+        projectId: proj.id,
+        timestamp: now,
+        targetType: 'schema',
+        targetId: 'ai_permissions',
+        targetLabel: 'Політика дозволів ШІ',
+        fieldKey: 'ai_permissions',
+        fieldLabel: 'Дозволи ШІ',
+        oldValue: summarizePerms(prevPerms),
+        newValue: summarizePerms(nextPerms),
+        actor: 'USER',
+      };
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveProject(updatedProj);
+        await adapter.appendChangelogEntries(proj.id, [changelogEntry]);
+
+        const nextChangelog = [changelogEntry, ...changelogRef.current];
+        changelogRef.current = nextChangelog;
+        setChangelog(nextChangelog);
+
+        activeProjectRef.current = updatedProj;
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        await recordEvent(
+          proj.id,
+          'ai_permissions_updated',
+          actionLabel,
+          1
+        );
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка збереження дозволів ШІ: ${err.message}`
+            : 'Не вдалося зберегти дозволи ШІ.'
+        );
+      }
+    },
+    [pushToast, recordEvent]
+  );
+
+  // ============================================================================
+  // Stage 5B: AI Protocol v2.0 Import, Proposal Queue & Safe Session Rollback
+  // ============================================================================
+  const importAiResponseJson = useCallback(
+    async (
+      rawText: string
+    ): Promise<{ ok: boolean; error?: string; session?: AiImportSession }> => {
+      await flushAllPending();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) {
+        return { ok: false, error: 'Немає активного проєкту.' };
+      }
+
+      try {
+        setSaveStatus('saving');
+        const result = await validateAndParseAiImportPackage({
+          rawText,
+          activeProject: proj,
+          worldSchema: worldSchemaRef.current,
+          worldEntities: worldEntitiesRef.current,
+          worldRelations: worldRelationsRef.current,
+          chaptersMeta: chaptersMetaRef.current,
+          aiExports: aiExportsRef.current,
+          existingProposals: aiProposalsRef.current,
+        });
+
+        if (result.session) {
+          await adapter.saveAiImport(proj.id, result.session);
+          if (result.proposals.length > 0) {
+            await adapter.saveAllAiProposals(proj.id, result.proposals);
+          }
+
+          const nextImports = [result.session, ...aiImportsRef.current];
+          aiImportsRef.current = nextImports;
+          setAiImports(nextImports);
+
+          if (result.proposals.length > 0) {
+            const nextProposals = [...result.proposals, ...aiProposalsRef.current];
+            aiProposalsRef.current = nextProposals;
+            setAiProposals(nextProposals);
+          }
+        }
+
+        if (!result.ok || !result.session) {
+          setSaveStatus('saved');
+          pushToast(
+            'error',
+            result.error ?? 'Пакет відповіді ШІ відхилено валідатором.'
+          );
+          return {
+            ok: false,
+            error: result.error,
+            session: result.session,
+          };
+        }
+
+        setLastSavedAt(result.session.imported_at);
+        setSaveStatus('saved');
+
+        const { pending, duplicatesSkipped, invalid } = result.session.summary;
+        await recordEvent(
+          proj.id,
+          'ai_import_validated',
+          `Імпортовано відповідь ШІ (${result.session.import_id}): ${pending} пропозицій на розгляд, ${duplicatesSkipped} дублік. пропущено, ${invalid} відхилено валідацією.`
+        );
+        pushToast(
+          pending > 0 ? 'success' : 'info',
+          pending > 0
+            ? `Перевірено ${result.session.import_id}: створено ${pending} карток пропозицій.`
+            : `Перевірено ${result.session.import_id}: нових пропозицій не додано (дублікати: ${duplicatesSkipped}, помилки: ${invalid}).`
+        );
+
+        return { ok: true, session: result.session };
+      } catch (err) {
+        setSaveStatus('error');
+        const message =
+          err instanceof Error
+            ? `Помилка імпорту JSON ШІ: ${err.message}`
+            : 'Не вдалося перевірити відповідь ШІ.';
+        pushToast('error', message);
+        return { ok: false, error: message };
+      }
+    },
+    [flushAllPending, pushToast, recordEvent]
+  );
+
+  const acceptAiProposal = useCallback(
+    async (
+      proposalId: string,
+      editedOverride?: Record<string, unknown>
+    ): Promise<boolean> => {
+      await flushAllPending();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return false;
+
+      const proposal = aiProposalsRef.current.find((p) => p.id === proposalId);
+      if (!proposal) return false;
+      if (proposal.status !== 'PENDING' && proposal.status !== 'POSTPONED') {
+        return false;
+      }
+
+      const session = aiImportsRef.current.find(
+        (s) => s.import_id === proposal.importId
+      );
+      if (!session) return false;
+      if (session.status === 'ROLLED_BACK') {
+        pushToast('warning', 'Цей сеанс імпорту вже відкочено.');
+        return false;
+      }
+
+      // Check temp_id dependency before accepting
+      if (proposal.dependsOnTempIds && proposal.dependsOnTempIds.length > 0) {
+        const unresolved = proposal.dependsOnTempIds.filter((tid) => {
+          const resolvedId = session.tempIdMap[tid];
+          return (
+            !resolvedId ||
+            !worldEntitiesRef.current.some((e) => e.id === resolvedId)
+          );
+        });
+        if (unresolved.length > 0) {
+          pushToast(
+            'warning',
+            `Спочатку прийміть створення нової сутності (${unresolved.join(', ')}).`
+          );
+          return false;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const wasEdited = Boolean(
+        editedOverride && Object.keys(editedOverride).length > 0
+      );
+      const prov: ProvenanceStatus = wasEdited ? 'USER' : 'AI_IMPORTED';
+
+      try {
+        setSaveStatus('saving');
+
+        // Guarantee pre-import snapshot exists before first mutation of the session
+        if (session.appliedSnapshots.length === 0) {
+          const preSnap = await adapter.exportProjectSnapshot(proj.id);
+          if (preSnap) {
+            await adapter.saveAiImportBackup(
+              proj.id,
+              session.import_id,
+              'pre',
+              preSnap
+            );
+          }
+        }
+
+        let nextTempIdMap = { ...session.tempIdMap };
+        let appliedSnapshot: AiImportAppliedSnapshot | null = null;
+        let resolvedEntityId = proposal.resolvedEntityId ?? null;
+        let resolvedRelationId = proposal.resolvedRelationId ?? null;
+        let appliedValue: unknown = proposal.proposedValue;
+        const newChangelog: ChangelogEntry[] = [];
+
+        if (proposal.type === 'CREATE_ENTITY') {
+          const entity = buildEntityFromCreateProposal(
+            proposal,
+            proj.id,
+            worldSchemaRef.current,
+            editedOverride,
+            now
+          );
+          await adapter.saveWorldEntity(proj.id, entity);
+
+          const chg = buildEntityCreatedChangelogEntries(
+            entity,
+            worldSchemaRef.current,
+            now
+          );
+          newChangelog.push(...chg);
+
+          const nextEntities = [...worldEntitiesRef.current, entity];
+          worldEntitiesRef.current = nextEntities;
+          setWorldEntities(nextEntities);
+          persistedEntitiesSnapshotRef.current.set(entity.id, entity);
+
+          if (proposal.tempId) {
+            nextTempIdMap[proposal.tempId] = entity.id;
+          }
+          resolvedEntityId = entity.id;
+          appliedValue = entity.name;
+          appliedSnapshot = {
+            proposalId: proposal.id,
+            targetType: 'entity',
+            targetId: entity.id,
+            action: 'CREATED',
+            appliedVersion: entity.version,
+          };
+        } else if (proposal.type === 'UPDATE_ENTITY_FIELD') {
+          const targetId = String(proposal.payload.targetEntityId ?? '');
+          const targetEntity = worldEntitiesRef.current.find(
+            (e) => e.id === targetId
+          );
+          if (!targetEntity) {
+            setSaveStatus('saved');
+            pushToast(
+              'error',
+              'Цільову сутність не знайдено — можливо, її було видалено.'
+            );
+            return false;
+          }
+
+          const fieldKey = String(
+            proposal.payload.fieldKey ?? proposal.fieldKey ?? ''
+          );
+          const nextVal =
+            editedOverride &&
+            Object.prototype.hasOwnProperty.call(editedOverride, 'proposedValue')
+              ? editedOverride.proposedValue
+              : proposal.proposedValue;
+
+          const beforeVal = readEntityFieldValue(targetEntity, fieldKey);
+          const beforeProv = getEntityFieldProvenance(targetEntity, fieldKey);
+          const updatedEntity = applyFieldUpdateToEntity(
+            targetEntity,
+            fieldKey,
+            nextVal,
+            prov,
+            now
+          );
+
+          await adapter.saveWorldEntity(proj.id, updatedEntity);
+          const chg = diffWorldEntities(
+            targetEntity,
+            updatedEntity,
+            worldSchemaRef.current,
+            wasEdited ? 'USER' : 'AI_IMPORT',
+            now
+          );
+          newChangelog.push(...chg);
+
+          const nextEntities = worldEntitiesRef.current.map((e) =>
+            e.id === updatedEntity.id ? updatedEntity : e
+          );
+          worldEntitiesRef.current = nextEntities;
+          setWorldEntities(nextEntities);
+          persistedEntitiesSnapshotRef.current.set(
+            updatedEntity.id,
+            updatedEntity
+          );
+
+          resolvedEntityId = updatedEntity.id;
+          appliedValue = readEntityFieldValue(updatedEntity, fieldKey);
+          appliedSnapshot = {
+            proposalId: proposal.id,
+            targetType: 'entity',
+            targetId: updatedEntity.id,
+            action: 'UPDATED',
+            fieldKey,
+            beforeValue: beforeVal,
+            beforeProvenance: beforeProv,
+            afterValue: appliedValue,
+            appliedVersion: updatedEntity.version,
+          };
+        } else if (proposal.type === 'CREATE_RELATION') {
+          const relation = buildRelationFromCreateProposal(
+            proposal,
+            proj.id,
+            nextTempIdMap,
+            worldSchemaRef.current,
+            editedOverride,
+            now
+          );
+          if (
+            !relation ||
+            !worldEntitiesRef.current.some(
+              (e) => e.id === relation.sourceEntityId
+            ) ||
+            !worldEntitiesRef.current.some(
+              (e) => e.id === relation.targetEntityId
+            )
+          ) {
+            setSaveStatus('saved');
+            pushToast(
+              'error',
+              'Не вдалося створити зв’язок: одну зі сторін не знайдено.'
+            );
+            return false;
+          }
+
+          await adapter.saveWorldRelation(proj.id, relation);
+          const chg = buildRelationCreatedChangelogEntries(
+            relation,
+            worldEntitiesRef.current,
+            worldSchemaRef.current,
+            now
+          );
+          newChangelog.push(...chg);
+
+          const nextRelations = [...worldRelationsRef.current, relation];
+          worldRelationsRef.current = nextRelations;
+          setWorldRelations(nextRelations);
+
+          resolvedRelationId = relation.id;
+          appliedValue = buildRelationTargetLabel(
+            relation,
+            worldEntitiesRef.current,
+            worldSchemaRef.current
+          );
+          appliedSnapshot = {
+            proposalId: proposal.id,
+            targetType: 'relation',
+            targetId: relation.id,
+            action: 'CREATED',
+            appliedVersion: relation.version,
+          };
+        } else if (proposal.type === 'UPDATE_RELATION') {
+          const targetRelId = String(proposal.payload.targetRelationId ?? '');
+          const targetRel = worldRelationsRef.current.find(
+            (r) => r.id === targetRelId
+          );
+          if (!targetRel) {
+            setSaveStatus('saved');
+            pushToast(
+              'error',
+              'Цільовий зв’язок не знайдено — можливо, його було видалено.'
+            );
+            return false;
+          }
+
+          const rawField = String(
+            proposal.payload.fieldKey ?? proposal.fieldKey ?? ''
+          );
+          const cleanKey = rawField.startsWith('relation:')
+            ? rawField.slice('relation:'.length)
+            : rawField;
+          const nextVal =
+            editedOverride &&
+            Object.prototype.hasOwnProperty.call(editedOverride, 'proposedValue')
+              ? editedOverride.proposedValue
+              : proposal.proposedValue;
+
+          const beforeVal = readRelationFieldValue(targetRel, cleanKey);
+          const beforeProv = targetRel.provenance;
+          const updatedRel = applyFieldUpdateToRelation(
+            targetRel,
+            cleanKey,
+            nextVal,
+            prov,
+            now
+          );
+
+          await adapter.saveWorldRelation(proj.id, updatedRel);
+          const chg = diffWorldRelations(
+            targetRel,
+            updatedRel,
+            worldEntitiesRef.current,
+            worldSchemaRef.current,
+            wasEdited ? 'USER' : 'AI_IMPORT',
+            now
+          );
+          newChangelog.push(...chg);
+
+          const nextRelations = worldRelationsRef.current.map((r) =>
+            r.id === updatedRel.id ? updatedRel : r
+          );
+          worldRelationsRef.current = nextRelations;
+          setWorldRelations(nextRelations);
+
+          resolvedRelationId = updatedRel.id;
+          appliedValue = readRelationFieldValue(updatedRel, cleanKey);
+          appliedSnapshot = {
+            proposalId: proposal.id,
+            targetType: 'relation',
+            targetId: updatedRel.id,
+            action: 'UPDATED',
+            fieldKey: `relation:${cleanKey}`,
+            beforeValue: beforeVal,
+            beforeProvenance: beforeProv,
+            afterValue: appliedValue,
+            appliedVersion: updatedRel.version,
+          };
+        }
+
+        if (newChangelog.length > 0) {
+          await adapter.appendChangelogEntries(proj.id, newChangelog);
+          const nextChg = [...newChangelog.reverse(), ...changelogRef.current];
+          changelogRef.current = nextChg;
+          setChangelog(nextChg);
+        }
+
+        const updatedProposal: AiProposal = {
+          ...proposal,
+          status: wasEdited ? 'EDITED_ACCEPTED' : 'ACCEPTED',
+          appliedValue,
+          resolvedEntityId,
+          resolvedRelationId,
+          decidedAt: now,
+        };
+
+        const nextProposals = aiProposalsRef.current.map((p) =>
+          p.id === updatedProposal.id ? updatedProposal : p
+        );
+        aiProposalsRef.current = nextProposals;
+        setAiProposals(nextProposals);
+
+        const nextSessionBase: AiImportSession = {
+          ...session,
+          tempIdMap: nextTempIdMap,
+          appliedSnapshots: appliedSnapshot
+            ? [...session.appliedSnapshots, appliedSnapshot]
+            : session.appliedSnapshots,
+        };
+        const updatedSession = recomputeSessionSummary(
+          nextSessionBase,
+          nextProposals
+        );
+
+        await adapter.saveAiProposal(proj.id, updatedProposal);
+        await adapter.saveAiImport(proj.id, updatedSession);
+
+        const nextImports = aiImportsRef.current.map((s) =>
+          s.import_id === updatedSession.import_id ? updatedSession : s
+        );
+        aiImportsRef.current = nextImports;
+        setAiImports(nextImports);
+
+        const postSnap = await adapter.exportProjectSnapshot(proj.id);
+        if (postSnap) {
+          await adapter.saveAiImportBackup(
+            proj.id,
+            updatedSession.import_id,
+            'post',
+            postSnap
+          );
+        }
+
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        await recordEvent(
+          proj.id,
+          'ai_proposal_accepted',
+          `${wasEdited ? 'Змінено і прийнято' : 'Прийнято'} AI-пропозицію: «${proposal.targetLabel}»`
+        );
+        pushToast(
+          'success',
+          wasEdited
+            ? `Пропозицію відредаговано та застосовано: «${proposal.targetLabel}».`
+            : `Пропозицію прийнято: «${proposal.targetLabel}».`
+        );
+        return true;
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка застосування пропозиції: ${err.message}`
+            : 'Не вдалося застосувати пропозицію ШІ.'
+        );
+        return false;
+      }
+    },
+    [flushAllPending, pushToast, recordEvent]
+  );
+
+  const rejectAiProposal = useCallback(
+    async (proposalId: string, rejectionNote?: string): Promise<void> => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const proposal = aiProposalsRef.current.find((p) => p.id === proposalId);
+      if (!proposal) return;
+      if (proposal.status !== 'PENDING' && proposal.status !== 'POSTPONED') {
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const updatedProposal: AiProposal = {
+        ...proposal,
+        status: 'REJECTED',
+        rejectionNote: rejectionNote?.trim() || undefined,
+        decidedAt: now,
+      };
+
+      const nextProposals = aiProposalsRef.current.map((p) =>
+        p.id === updatedProposal.id ? updatedProposal : p
+      );
+      aiProposalsRef.current = nextProposals;
+      setAiProposals(nextProposals);
+
+      const session = aiImportsRef.current.find(
+        (s) => s.import_id === proposal.importId
+      );
+      const updatedSession = session
+        ? recomputeSessionSummary(session, nextProposals)
+        : null;
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveAiProposal(proj.id, updatedProposal);
+        if (updatedSession) {
+          await adapter.saveAiImport(proj.id, updatedSession);
+          const nextImports = aiImportsRef.current.map((s) =>
+            s.import_id === updatedSession.import_id ? updatedSession : s
+          );
+          aiImportsRef.current = nextImports;
+          setAiImports(nextImports);
+        }
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        await recordEvent(
+          proj.id,
+          'ai_proposal_rejected',
+          `Відхилено AI-пропозицію: «${proposal.targetLabel}»`
+        );
+        pushToast('info', `Пропозицію відхилено: «${proposal.targetLabel}».`);
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося зберегти відхилення пропозиції.');
+      }
+    },
+    [pushToast, recordEvent]
+  );
+
+  const postponeAiProposal = useCallback(
+    async (proposalId: string): Promise<void> => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const proposal = aiProposalsRef.current.find((p) => p.id === proposalId);
+      if (!proposal || proposal.status !== 'PENDING') return;
+
+      const now = new Date().toISOString();
+      const updatedProposal: AiProposal = {
+        ...proposal,
+        status: 'POSTPONED',
+        decidedAt: now,
+      };
+
+      const nextProposals = aiProposalsRef.current.map((p) =>
+        p.id === updatedProposal.id ? updatedProposal : p
+      );
+      aiProposalsRef.current = nextProposals;
+      setAiProposals(nextProposals);
+
+      const session = aiImportsRef.current.find(
+        (s) => s.import_id === proposal.importId
+      );
+      const updatedSession = session
+        ? recomputeSessionSummary(session, nextProposals)
+        : null;
+
+      try {
+        setSaveStatus('saving');
+        await adapter.saveAiProposal(proj.id, updatedProposal);
+        if (updatedSession) {
+          await adapter.saveAiImport(proj.id, updatedSession);
+          const nextImports = aiImportsRef.current.map((s) =>
+            s.import_id === updatedSession.import_id ? updatedSession : s
+          );
+          aiImportsRef.current = nextImports;
+          setAiImports(nextImports);
+        }
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+        pushToast('info', 'Пропозицію відкладено.');
+      } catch {
+        setSaveStatus('error');
+        pushToast('error', 'Не вдалося відкласти пропозицію.');
+      }
+    },
+    [pushToast]
+  );
+
+  const rollbackAiImportSession = useCallback(
+    async (importId: string): Promise<void> => {
+      await flushAllPending();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      const session = aiImportsRef.current.find((s) => s.import_id === importId);
+      if (!session || session.status === 'ROLLED_BACK') return;
+
+      const now = new Date().toISOString();
+      try {
+        setSaveStatus('saving');
+        const rollbackResult = computeSafeSessionRollback({
+          session,
+          worldEntities: worldEntitiesRef.current,
+          worldRelations: worldRelationsRef.current,
+          worldSchema: worldSchemaRef.current,
+          now,
+        });
+
+        for (const ent of rollbackResult.updatedEntities) {
+          await adapter.saveWorldEntity(proj.id, ent);
+        }
+        for (const entId of rollbackResult.deletedEntityIds) {
+          await adapter.deleteWorldEntity(proj.id, entId);
+        }
+        for (const rel of rollbackResult.updatedRelations) {
+          await adapter.saveWorldRelation(proj.id, rel);
+        }
+        for (const relId of rollbackResult.deletedRelationIds) {
+          await adapter.deleteWorldRelation(proj.id, relId);
+        }
+        if (rollbackResult.changelogEntries.length > 0) {
+          await adapter.appendChangelogEntries(
+            proj.id,
+            rollbackResult.changelogEntries
+          );
+          const nextChg = [
+            ...rollbackResult.changelogEntries.reverse(),
+            ...changelogRef.current,
+          ];
+          changelogRef.current = nextChg;
+          setChangelog(nextChg);
+        }
+
+        worldEntitiesRef.current = rollbackResult.nextEntities;
+        setWorldEntities(rollbackResult.nextEntities);
+        persistedEntitiesSnapshotRef.current = new Map(
+          rollbackResult.nextEntities.map((e) => [e.id, e])
+        );
+
+        if (
+          activeEntityId &&
+          rollbackResult.deletedEntityIds.includes(activeEntityId)
+        ) {
+          setActiveEntityId(null);
+        }
+
+        worldRelationsRef.current = rollbackResult.nextRelations;
+        setWorldRelations(rollbackResult.nextRelations);
+
+        // Pending/Postponed proposals from a rolled-back session move back out of queue as rejected by rollback
+        const nextProposals = aiProposalsRef.current.map((p) => {
+          if (p.importId !== importId) return p;
+          if (p.status === 'PENDING' || p.status === 'POSTPONED') {
+            return {
+              ...p,
+              status: 'REJECTED' as const,
+              rejectionNote: 'Сеанс імпорту відкочено автором',
+              decidedAt: now,
+            };
+          }
+          return p;
+        });
+        aiProposalsRef.current = nextProposals;
+        setAiProposals(nextProposals);
+
+        const changedProposals = nextProposals.filter(
+          (p) => p.importId === importId
+        );
+        if (changedProposals.length > 0) {
+          await adapter.saveAllAiProposals(proj.id, changedProposals);
+        }
+
+        const rolledSession: AiImportSession = recomputeSessionSummary(
+          {
+            ...session,
+            status: 'ROLLED_BACK',
+            rolledBackAt: now,
+          },
+          nextProposals
+        );
+        await adapter.saveAiImport(proj.id, rolledSession);
+
+        const nextImports = aiImportsRef.current.map((s) =>
+          s.import_id === importId ? rolledSession : s
+        );
+        aiImportsRef.current = nextImports;
+        setAiImports(nextImports);
+
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        const skippedCount = rollbackResult.skippedDueToAuthorEdits.length;
+        await recordEvent(
+          proj.id,
+          'ai_session_rolled_back',
+          `Відкочено AI-імпорт ${importId}: повернено ${rollbackResult.revertedCount} змін${
+            skippedCount > 0
+              ? `, збережено ${skippedCount} пізніших авторських правок`
+              : ''
+          }.`
+        );
+
+        if (skippedCount > 0) {
+          pushToast(
+            'warning',
+            `Сеанс ${importId} відкочено (${rollbackResult.revertedCount} змін). Збережено авторські правки: ${rollbackResult.skippedDueToAuthorEdits.slice(0, 2).join('; ')}.`
+          );
+        } else {
+          pushToast(
+            'success',
+            `Сеанс ${importId} безпечно відкочено (повернено ${rollbackResult.revertedCount} змін).`
+          );
+        }
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка відкату сеансу: ${err.message}`
+            : 'Не вдалося виконати відкат сеансу імпорту.'
+        );
+      }
+    },
+    [activeEntityId, flushAllPending, pushToast, recordEvent]
+  );
+
   const activeNote = activeChapterId
     ? chapterNotesMap[activeChapterId] ?? null
     : null;
@@ -2753,6 +3972,10 @@ export function useStudioStore() {
     worldRelations,
     changelog,
     fragmentNotes,
+    aiExports,
+    aiImports,
+    aiProposals,
+    activeIssuedExport,
     activeEntityId,
     saveStatus,
     lastSavedAt,
@@ -2799,8 +4022,18 @@ export function useStudioStore() {
     updateFragmentNoteText,
     reanchorFragmentNote,
     deleteFragmentNote,
+    createAiExportPackage,
+    updateAiPermissions,
+    importAiResponseJson,
+    acceptAiProposal,
+    rejectAiProposal,
+    postponeAiProposal,
+    rollbackAiImportSession,
     importMarkdownChapters,
     exportJsonBackup,
     importJsonBackupFile,
+    exportProjectZip,
+    restoreVerifiedProjectSnapshot,
+    exportBookManuscript,
   };
 }

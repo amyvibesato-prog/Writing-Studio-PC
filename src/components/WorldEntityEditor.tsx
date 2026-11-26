@@ -285,6 +285,21 @@ export function WorldEntityEditor({
     [chaptersMeta]
   );
 
+  const chapterSourceOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: '', label: 'Не вказано' },
+      ...chaptersMeta.map((ch) => ({
+        value: ch.id,
+        label: ch.title,
+      })),
+    ],
+    [chaptersMeta]
+  );
+
+  const selectedSourceChapter = entity.sourceChapterId
+    ? chaptersById.get(entity.sourceChapterId) ?? null
+    : null;
+
   const entityChangelogCount = useMemo(
     () =>
       changelog.filter(
@@ -1262,6 +1277,106 @@ export function WorldEntityEditor({
             placeholder="Історія, деталі, риси характеру, географія, закони магії або примітки для сюжету…"
             className="w-full px-3.5 py-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none font-editorial text-[16px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 resize-y min-h-[210px]"
           />
+        </div>
+
+        {/* Manuscript Source Reference (Stage 4 Fix 2) */}
+        <div className="pt-4 border-t border-[var(--gold-divider)]/70">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-inset)]/65 border border-[var(--gold-border-soft)] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Джерело в рукописі</span>
+              </div>
+              {selectedSourceChapter && onOpenChapter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onFlush();
+                    onOpenChapter(selectedSourceChapter.id);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-[11px] font-medium text-[var(--gold-primary)] transition-colors whitespace-nowrap"
+                >
+                  <span>Перейти до розділу →</span>
+                </button>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="entity-source-chapter-select"
+                  className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                >
+                  Розділ-джерело
+                </label>
+                <ProvenanceBadge
+                  status={getEntityFieldProvenance(entity, 'sourceChapterId')}
+                  onToggle={() => handleToggleCoreProvenance('sourceChapterId')}
+                />
+              </div>
+              <CustomSelect
+                id="entity-source-chapter-select"
+                value={selectedSourceChapter ? selectedSourceChapter.id : ''}
+                options={chapterSourceOptions}
+                ariaLabel="Розділ-джерело сутності"
+                onChange={(val) =>
+                  onUpdate(entity.id, { sourceChapterId: val || null }, true)
+                }
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="entity-source-quote-input"
+                  className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                >
+                  Цитата / фрагмент
+                </label>
+                <ProvenanceBadge
+                  status={getEntityFieldProvenance(entity, 'sourceQuote')}
+                  onToggle={() => handleToggleCoreProvenance('sourceQuote')}
+                />
+              </div>
+              <textarea
+                id="entity-source-quote-input"
+                rows={2}
+                value={entity.sourceQuote ?? ''}
+                onChange={(e) =>
+                  onUpdate(entity.id, { sourceQuote: e.target.value })
+                }
+                onBlur={onFlush}
+                placeholder="Точна цитата або згадка з тексту розділу…"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none font-editorial italic text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 leading-relaxed resize-y"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="entity-source-note-input"
+                  className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                >
+                  Коментар джерела
+                </label>
+                <ProvenanceBadge
+                  status={getEntityFieldProvenance(entity, 'sourceNote')}
+                  onToggle={() => handleToggleCoreProvenance('sourceNote')}
+                />
+              </div>
+              <input
+                id="entity-source-note-input"
+                type="text"
+                value={entity.sourceNote ?? ''}
+                onChange={(e) =>
+                  onUpdate(entity.id, { sourceNote: e.target.value })
+                }
+                onBlur={onFlush}
+                placeholder="Коротке пояснення, чому фрагмент підтверджує факт…"
+                className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Contextual Relations Section (Stage 3) */}

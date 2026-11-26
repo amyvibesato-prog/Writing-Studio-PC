@@ -7,6 +7,61 @@ export const CHAPTER_STATUS_LABELS: Record<ChapterStatus, string> = {
   done: 'Готово',
 };
 
+export interface AiProjectPermissions {
+  allowCreateEntities: boolean;
+  allowUpdateEntities: boolean;
+  allowCreateRelations: boolean;
+  allowUpdateRelations: boolean;
+  allowedEntityCategories: string[];
+  updatedAt: string;
+  source: 'DEFAULT' | 'USER';
+}
+
+export function createDefaultAiPermissions(
+  timestamp = new Date().toISOString()
+): AiProjectPermissions {
+  return {
+    allowCreateEntities: false,
+    allowUpdateEntities: false,
+    allowCreateRelations: false,
+    allowUpdateRelations: false,
+    allowedEntityCategories: [],
+    updatedAt: timestamp,
+    source: 'DEFAULT',
+  };
+}
+
+export function normalizeAiPermissions(raw: unknown): AiProjectPermissions {
+  const now = new Date().toISOString();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createDefaultAiPermissions(now);
+  }
+  const obj = raw as Record<string, unknown>;
+  const allowedCategories = Array.isArray(obj.allowedEntityCategories)
+    ? Array.from(
+        new Set(
+          obj.allowedEntityCategories
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  return {
+    allowCreateEntities: obj.allowCreateEntities === true,
+    allowUpdateEntities: obj.allowUpdateEntities === true,
+    allowCreateRelations: obj.allowCreateRelations === true,
+    allowUpdateRelations: obj.allowUpdateRelations === true,
+    allowedEntityCategories: allowedCategories,
+    updatedAt:
+      typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+        ? obj.updatedAt
+        : now,
+    source: obj.source === 'USER' ? 'USER' : 'DEFAULT',
+  };
+}
+
 export interface BookProject {
   id: string;
   title: string;
@@ -16,6 +71,7 @@ export interface BookProject {
   updatedAt: string;
   schemaVersion: 2;
   protocolVersion: '2.0';
+  aiPermissions?: AiProjectPermissions;
 }
 
 export interface Part {
@@ -65,6 +121,12 @@ export type ActivityEventType =
   | 'relation_updated'
   | 'relation_deleted'
   | 'changelog_rollback'
+  | 'ai_export_created'
+  | 'ai_permissions_updated'
+  | 'ai_import_validated'
+  | 'ai_proposal_accepted'
+  | 'ai_proposal_rejected'
+  | 'ai_session_rolled_back'
   | 'md_imported'
   | 'json_exported'
   | 'json_imported';
@@ -194,7 +256,7 @@ export interface ChangelogEntry {
   id: string;
   projectId: string;
   timestamp: string;
-  targetType: 'entity' | 'relation';
+  targetType: 'entity' | 'relation' | 'schema';
   targetId: string;
   targetLabel: string;
   fieldKey: string;
@@ -496,6 +558,9 @@ export interface WorldEntity {
   customFields?: Record<string, WorldCustomFieldEntry>;
   raceId?: string | null;
   speciesId?: string | null;
+  sourceChapterId?: string | null;
+  sourceQuote?: string;
+  sourceNote?: string;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -539,8 +604,11 @@ export interface EditorSettings {
   fontFamily: EditorFontFamily;
   fontSize: number; // 14-24 px
   lineHeight: number; // 1.4-2.0
-  maxWidth: number; // 640-920 px
+  maxWidth: number; // 640-1500 px
   scale?: number; // 85-130 (%)
+  typographyMenuAutoClose?: boolean;
+  customContextMenu?: boolean;
+  alwaysCustomContextMenu?: boolean;
   hotkeys?: EditorHotkeys;
 }
 
@@ -551,6 +619,9 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   lineHeight: 1.72,
   maxWidth: 740,
   scale: 100,
+  typographyMenuAutoClose: true,
+  customContextMenu: true,
+  alwaysCustomContextMenu: false,
   hotkeys: { ...DEFAULT_EDITOR_HOTKEYS },
 };
 
@@ -565,6 +636,369 @@ export type ActiveScreen =
   | 'relations'
   | 'analysis'
   | 'settings';
+
+// ============================================================================
+// Stage 5A: AI Protocol v2.0 Export & Immutable Export Registry
+// ============================================================================
+
+export type AiExportScope = 'full' | 'selective';
+
+export interface AiExportSelection {
+  scope: AiExportScope;
+  chapterIds: string[];
+  categoryCodes: string[];
+  includeRelations: boolean;
+}
+
+export interface CanonicalSchemaSnapshot {
+  schemaVersion: 2;
+  categories: {
+    code: string;
+    label: string;
+    isSystem: boolean;
+    order: number;
+    archived: boolean;
+  }[];
+  subtypes: {
+    code: string;
+    categoryCode: string;
+    label: string;
+    isSystem: boolean;
+    order: number;
+    parentSubtypeCode: string | null;
+    archived: boolean;
+  }[];
+  fields: {
+    code: string;
+    label: string;
+    type: WorldFieldType;
+    scope: WorldFieldScope;
+    categoryCode: string | null;
+    subtypeCode: string | null;
+    options: string[];
+    placeholder: string | null;
+    order: number;
+    archived: boolean;
+  }[];
+  races: {
+    id: string;
+    code: string;
+    name: string;
+    description: string;
+    archived: boolean;
+  }[];
+  species: {
+    id: string;
+    code: string;
+    name: string;
+    description: string;
+    archived: boolean;
+  }[];
+  relationTypes: {
+    code: string;
+    label: string;
+    reverseLabel: string | null;
+    direction: RelationDirection;
+    allowedSourceCategories: string[];
+    allowedTargetCategories: string[];
+    isSystem: boolean;
+    archived: boolean;
+  }[];
+}
+
+export interface AiExportVersionsSnapshot {
+  chapters: Record<
+    string,
+    {
+      title: string;
+      updatedAt: string;
+      wordCount: number;
+    }
+  >;
+  entities: Record<
+    string,
+    {
+      name: string;
+      version: number;
+      updatedAt: string;
+    }
+  >;
+  relations: Record<
+    string,
+    {
+      relationTypeCode: string;
+      version: number;
+      updatedAt: string;
+    }
+  >;
+}
+
+export interface AiExportRecord {
+  export_id: string;
+  ai_session_id: string;
+  project_id: string;
+  protocol_version: '2.0';
+  schema_fingerprint: string;
+  created_at: string;
+  scope: AiExportScope;
+  selected_chapter_ids: string[];
+  selected_category_codes: string[];
+  include_relations: boolean;
+  counts: {
+    chapters: number;
+    entities: number;
+    relations: number;
+  };
+  versions_snapshot: AiExportVersionsSnapshot;
+}
+
+export interface AiExportPackageChapter {
+  id: string;
+  partId: string;
+  title: string;
+  order: number;
+  status: ChapterStatus;
+  wordCount: number;
+  updatedAt: string;
+  content: string;
+}
+
+export interface AiExportPackageEntity {
+  id: string;
+  categoryCode: string;
+  subtypeCode: string | null;
+  parentId: string | null;
+  name: string;
+  aliases: string[];
+  summary: string;
+  description: string;
+  tags: string[];
+  knowledgePerspectives: KnowledgePerspective[];
+  fieldProvenance?: Record<string, ProvenanceStatus>;
+  customFields?: Record<string, WorldCustomFieldEntry>;
+  raceId: string | null;
+  speciesId: string | null;
+  sourceChapterId: string | null;
+  sourceQuote?: string;
+  sourceNote?: string;
+  version: number;
+  updatedAt: string;
+}
+
+export interface AiExportPackageRelation {
+  id: string;
+  sourceEntityId: string;
+  targetEntityId: string;
+  relationTypeCode: string;
+  direction: RelationDirection;
+  labelOverride?: string;
+  description: string;
+  sourceChapterId: string | null;
+  sourceQuote?: string;
+  knowledgePerspectives: KnowledgePerspective[];
+  history: RelationHistoryEntry[];
+  provenance: WorldFieldProvenance;
+  version: number;
+  updatedAt: string;
+}
+
+export interface AiPreviousImportRejectedSummary {
+  operation_id: string;
+  signature: string;
+  type: AiOperationType;
+  target_label: string;
+  field_key?: string | null;
+  rejection_note?: string;
+  reason: string;
+}
+
+export interface AiPreviousImportHistorySummary {
+  import_id: string;
+  ai_session_id: string;
+  export_id: string;
+  imported_at: string;
+  status: 'VALIDATED' | 'REJECTED_PACKAGE' | 'ROLLED_BACK';
+  counts: {
+    accepted: number;
+    rejected: number;
+    pending: number;
+    postponed: number;
+  };
+  rejected_operations: AiPreviousImportRejectedSummary[];
+}
+
+export interface AiExportPackageV2 {
+  protocol_version: '2.0';
+  export_id: string;
+  ai_session_id: string;
+  exported_at: string;
+  schema_fingerprint: string;
+  project: {
+    id: string;
+    title: string;
+    author: string;
+    description: string;
+    schemaVersion: 2;
+    protocolVersion: '2.0';
+  };
+  ai_contract: {
+    protocol_version: '2.0';
+    required_response_keys: string[];
+    workflow_steps: string[];
+    rules: string[];
+    response_schema_example: Record<string, unknown>;
+  };
+  ai_permissions: AiProjectPermissions;
+  project_schema: CanonicalSchemaSnapshot;
+  manuscript: {
+    parts: Part[];
+    chapters: AiExportPackageChapter[];
+  };
+  world: {
+    entities: AiExportPackageEntity[];
+    relations: AiExportPackageRelation[];
+  };
+  versions_snapshot: AiExportVersionsSnapshot;
+  previous_imports_history: AiPreviousImportHistorySummary[];
+}
+
+// ============================================================================
+// Stage 5B: AI Protocol v2.0 Response Import, Validation, Proposals & Rollback
+// ============================================================================
+
+export type AiProposalStatus =
+  | 'PENDING'
+  | 'ACCEPTED'
+  | 'EDITED_ACCEPTED'
+  | 'REJECTED'
+  | 'POSTPONED';
+
+export type AiFactType = 'DIRECT_FACT' | 'INFERENCE' | 'SUPPLEMENT';
+
+export type AiOperationType =
+  | 'CREATE_ENTITY'
+  | 'UPDATE_ENTITY_FIELD'
+  | 'CREATE_RELATION'
+  | 'UPDATE_RELATION';
+
+export const AI_PROPOSAL_STATUS_LABELS: Record<AiProposalStatus, string> = {
+  PENDING: 'На розгляді',
+  ACCEPTED: 'Прийнято',
+  EDITED_ACCEPTED: 'Прийнято зі змінами',
+  REJECTED: 'Відхилено',
+  POSTPONED: 'Відкладено',
+};
+
+export const AI_FACT_TYPE_LABELS: Record<AiFactType, string> = {
+  DIRECT_FACT: 'Прямий факт',
+  INFERENCE: 'Висновок',
+  SUPPLEMENT: 'Доповнення',
+};
+
+export const AI_OPERATION_TYPE_LABELS: Record<AiOperationType, string> = {
+  CREATE_ENTITY: 'Нова сутність',
+  UPDATE_ENTITY_FIELD: 'Оновлення поля',
+  CREATE_RELATION: 'Новий зв’язок',
+  UPDATE_RELATION: 'Оновлення зв’язку',
+};
+
+export interface AiValidationIssue {
+  path: string;
+  operationId?: string;
+  kind: 'ERROR' | 'DUPLICATE_SKIPPED' | 'CONFLICT';
+  message: string;
+}
+
+export interface AiAuthorQuestion {
+  id: string;
+  question: string;
+  context?: string;
+  source_chapter_id?: string | null;
+}
+
+export interface AiContradictionReport {
+  id: string;
+  title: string;
+  description: string;
+  severity?: 'low' | 'medium' | 'high';
+  source_chapter_id?: string | null;
+  related_entity_ids?: string[];
+}
+
+export interface AiImportAppliedSnapshot {
+  proposalId: string;
+  targetType: 'entity' | 'relation';
+  targetId: string;
+  action: 'CREATED' | 'UPDATED';
+  fieldKey?: string;
+  beforeValue?: unknown;
+  beforeProvenance?: ProvenanceStatus;
+  afterValue?: unknown;
+  appliedVersion: number;
+}
+
+export interface AiProposal {
+  id: string;
+  projectId: string;
+  importId: string;
+  exportId: string;
+  aiSessionId: string;
+  operationId: string;
+  signature: string;
+  type: AiOperationType;
+  factType: AiFactType;
+  status: AiProposalStatus;
+  payload: Record<string, unknown>;
+  tempId?: string | null;
+  dependsOnTempIds?: string[];
+  resolvedEntityId?: string | null;
+  resolvedRelationId?: string | null;
+  targetLabel: string;
+  fieldKey?: string | null;
+  fieldLabel?: string | null;
+  previousValue?: unknown;
+  previousProvenance?: ProvenanceStatus;
+  proposedValue?: unknown;
+  appliedValue?: unknown;
+  sourceChapterId?: string | null;
+  sourceQuote?: string;
+  reason: string;
+  hasConflict: boolean;
+  conflictReasons: string[];
+  rejectionNote?: string;
+  decidedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AiImportSession {
+  import_id: string;
+  project_id: string;
+  export_id: string;
+  ai_session_id: string;
+  imported_at: string;
+  schema_fingerprint: string;
+  status: 'VALIDATED' | 'REJECTED_PACKAGE' | 'ROLLED_BACK';
+  summary: {
+    total: number;
+    pending: number;
+    accepted: number;
+    rejected: number;
+    postponed: number;
+    duplicatesSkipped: number;
+    invalid: number;
+  };
+  issues: AiValidationIssue[];
+  questions_for_author: AiAuthorQuestion[];
+  contradictions: AiContradictionReport[];
+  tempIdMap: Record<string, string>;
+  appliedSnapshots: AiImportAppliedSnapshot[];
+  rolledBackAt?: string | null;
+}
+
+export interface AiImportSessionFile {
+  session: AiImportSession;
+  proposals: AiProposal[];
+}
 
 export interface ProjectSnapshot {
   format: 'writing-studio-pc-snapshot';
@@ -582,6 +1016,9 @@ export interface ProjectSnapshot {
   worldRelations?: WorldRelation[];
   changelog?: ChangelogEntry[];
   fragmentNotes?: FragmentNote[];
+  aiExports?: AiExportRecord[];
+  aiImports?: AiImportSession[];
+  aiProposals?: AiProposal[];
 }
 
 export interface ToastNotice {

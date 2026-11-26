@@ -33,6 +33,8 @@ interface DashboardViewProps {
   worldEntitiesCount: number;
   worldCategoriesCount: number;
   worldRelationsCount: number;
+  aiExportsCount?: number;
+  pendingProposalsCount?: number;
   theme: EditorTheme;
   onToggleTheme: () => void;
   onNavigate: (screen: ActiveScreen) => void;
@@ -49,6 +51,8 @@ export function DashboardView({
   worldEntitiesCount,
   worldCategoriesCount,
   worldRelationsCount,
+  aiExportsCount = 0,
+  pendingProposalsCount = 0,
   theme,
   onToggleTheme,
   onNavigate,
@@ -293,8 +297,22 @@ export function DashboardView({
                 Аналіз AI
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums leading-relaxed">
-                0 звітів ·
-                <br />0 пропозицій
+                {formatNumberUk(aiExportsCount)}{' '}
+                {pluralizeUk(
+                  aiExportsCount,
+                  'експорт',
+                  'експорти',
+                  'експортів'
+                )}{' '}
+                ·
+                <br />
+                {formatNumberUk(pendingProposalsCount)}{' '}
+                {pluralizeUk(
+                  pendingProposalsCount,
+                  'пропозиція',
+                  'пропозиції',
+                  'пропозицій'
+                )}
               </p>
             </div>
           </OrnateCard>

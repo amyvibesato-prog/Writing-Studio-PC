@@ -74,7 +74,7 @@ export function ModalShell({
 interface ConfirmModalProps {
   open: boolean;
   title: string;
-  description: string;
+  description: React.ReactNode;
   confirmLabel?: string;
   danger?: boolean;
   onConfirm: () => void;
@@ -92,9 +92,9 @@ export function ConfirmModal({
 }: ConfirmModalProps) {
   return (
     <ModalShell open={open} title={title} onClose={onCancel} maxWidthClass="max-w-md">
-      <p className="text-sm leading-relaxed text-[var(--text-secondary)] mb-6">
+      <div className="text-sm leading-relaxed text-[var(--text-secondary)] mb-6 whitespace-pre-line">
         {description}
-      </p>
+      </div>
       <div className="flex items-center justify-end gap-3">
         <button
           type="button"

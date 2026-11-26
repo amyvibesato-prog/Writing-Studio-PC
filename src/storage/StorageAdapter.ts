@@ -1,5 +1,8 @@
 import type {
   ActivityEvent,
+  AiExportRecord,
+  AiImportSession,
+  AiProposal,
   BookProject,
   ChangelogEntry,
   ChapterContent,
@@ -84,6 +87,23 @@ export interface StorageAdapter {
 
   getActivityEvents(projectId: string): Promise<ActivityEvent[]>;
   addActivityEvent(projectId: string, event: ActivityEvent): Promise<void>;
+
+  listAiExports(projectId: string): Promise<AiExportRecord[]>;
+  saveAiExport(projectId: string, record: AiExportRecord): Promise<void>;
+
+  listAiImports(projectId: string): Promise<AiImportSession[]>;
+  saveAiImport(projectId: string, session: AiImportSession): Promise<void>;
+
+  listAiProposals(projectId: string): Promise<AiProposal[]>;
+  saveAiProposal(projectId: string, proposal: AiProposal): Promise<void>;
+  saveAllAiProposals(projectId: string, proposals: AiProposal[]): Promise<void>;
+
+  saveAiImportBackup(
+    projectId: string,
+    importId: string,
+    kind: 'pre' | 'post',
+    snapshot: ProjectSnapshot
+  ): Promise<void>;
 
   getSettings(): Promise<EditorSettings>;
   saveSettings(settings: EditorSettings): Promise<void>;
