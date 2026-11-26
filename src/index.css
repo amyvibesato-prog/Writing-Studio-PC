@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #F5EFE4;
+  --bg-sidebar: #EFE7D8;
+  --bg-surface: #FBF7F0;
+  --bg-surface-elevated: #FFFDF8;
+  --bg-inset: #F2EADB;
+  --bg-hover: rgba(140, 111, 65, 0.10);
+  --bg-active: rgba(140, 111, 65, 0.16);
+
+  --text-primary: #1F1914;
+  --text-secondary: #5C4F40;
+  --text-muted: #7C6E5B;
+
+  --gold-primary: #8C6F41;
+  --gold-bright: #9E7C44;
+  --gold-border: rgba(140, 111, 65, 0.45);
+  --gold-border-soft: rgba(140, 111, 65, 0.24);
+  --gold-divider: rgba(140, 111, 65, 0.22);
+
+  --cta-bg-from: #B79255;
+  --cta-bg-to: #926F39;
+  --cta-text: #FFFDF8;
+
+  --danger-text: #9E2A2B;
+  --danger-bg: rgba(158, 42, 43, 0.10);
+  --danger-border: rgba(158, 42, 43, 0.35);
+
+  --shadow-card: 0 2px 10px rgba(31, 25, 20, 0.06);
+}
+
+.dark {
+  --bg-canvas: #120F0C;
+  --bg-sidebar: #16120E;
+  --bg-surface: #1C1712;
+  --bg-surface-elevated: #221C16;
+  --bg-inset: #15110D;
+  --bg-hover: rgba(201, 166, 107, 0.09);
+  --bg-active: rgba(201, 166, 107, 0.15);
+
+  --text-primary: #F0E6D6;
+  --text-secondary: #C6B9A5;
+  --text-muted: #9A8D7A;
+
+  --gold-primary: #C9A66B;
+  --gold-bright: #DFBE82;
+  --gold-border: rgba(201, 166, 107, 0.42);
+  --gold-border-soft: rgba(140, 111, 65, 0.30);
+  --gold-divider: rgba(140, 111, 65, 0.22);
+
+  --cta-bg-from: #D4B278;
+  --cta-bg-to: #A9864D;
+  --cta-text: #1A140E;
+
+  --danger-text: #E27A74;
+  --danger-bg: rgba(196, 69, 61, 0.14);
+  --danger-border: rgba(226, 122, 116, 0.35);
+
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.42);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  * {
+    border-color: var(--gold-divider);
+  }
+}
+
+.font-display {
+  font-family: 'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
+}
+
+.font-editorial {
+  font-family: 'EB Garamond', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+}
+
+.font-ui {
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.font-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Subtle custom scrollbars aligned to obsidian-gold / parchment palette */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--gold-border-soft);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gold-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

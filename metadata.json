@@ -1,0 +1,6 @@
+{
+  "name": "Writing Studio PC",
+  "description": "Офлайн-майстерня письменника для роботи над рукописами без зовнішніх серверів та ШІ.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
