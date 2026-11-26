@@ -43,9 +43,11 @@ import { validateProjectSnapshot } from '../storage/backupValidation';
 import {
   countWords,
   createId,
+  parseMarkdownImport,
   pluralizeUk,
   type ParsedMdChapter,
 } from '../utils/textMetrics';
+import '../types/desktopBridge';
 import {
   getCategoryLabel,
   getRelationDisplayLabel,
@@ -120,9 +122,36 @@ interface PendingEntitySave {
   entity: WorldEntity;
 }
 
+interface FilePickerWindow extends Window {
+  showOpenFilePicker?: (options?: {
+    multiple?: boolean;
+    types?: Array<{
+      description?: string;
+      accept: Record<string, string[]>;
+    }>;
+  }) => Promise<FileSystemFileHandle[]>;
+  showDirectoryPicker?: (options?: {
+    mode?: 'read' | 'readwrite';
+  }) => Promise<FileSystemDirectoryHandle>;
+}
+
+export interface LinkedDocumentPullPreview {
+  fileName: string;
+  chapters: ParsedMdChapter[];
+  updatedCount: number;
+  createdCount: number;
+}
+
 export function useStudioStore() {
   const indexedDbRef = useRef<IndexedDBAdapter | null>(null);
   const adapterRef = useRef<StorageAdapter | null>(null);
+  const linkedDocHandlesRef = useRef<Map<string, FileSystemFileHandle>>(
+    new Map()
+  );
+  const linkedDocFallbackTextRef = useRef<
+    Map<string, { fileName: string; text: string }>
+  >(new Map());
+  const backupDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
 
   const [initialized, setInitialized] = useState(false);
   const [storageMode, setStorageMode] = useState<'indexeddb' | 'filesystem'>(
@@ -920,6 +949,29 @@ export function useStudioStore() {
     [selectChapter]
   );
 
+  const loadAllChaptersContent = useCallback(async (): Promise<
+    Record<string, string>
+  > => {
+    const adapter = adapterRef.current;
+    const proj = activeProjectRef.current;
+    if (!adapter || !proj) return {};
+
+    const result: Record<string, string> = {};
+    for (const ch of chaptersMetaRef.current) {
+      if (ch.id === activeChapterId) {
+        result[ch.id] = chapterContentRef.current;
+      } else {
+        try {
+          result[ch.id] =
+            (await adapter.getChapterContent(proj.id, ch.id)) ?? '';
+        } catch {
+          result[ch.id] = '';
+        }
+      }
+    }
+    return result;
+  }, [activeChapterId]);
+
   const handleChapterContentChange = useCallback(
     (newContent: string) => {
       const proj = activeProjectRef.current;
@@ -1714,7 +1766,11 @@ export function useStudioStore() {
     if (!adapter || !proj) return;
 
     try {
-      const snapshot = await adapter.exportProjectSnapshot(proj.id);
+      const baseSnapshot = await adapter.exportProjectSnapshot(proj.id);
+      const snapshot: ProjectSnapshot = {
+        ...baseSnapshot,
+        styleLinterWords: settings.styleLinterWords,
+      };
       const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
         type: 'application/json;charset=utf-8',
       });
@@ -1747,7 +1803,7 @@ export function useStudioStore() {
           : 'Не вдалося створити резервну копію JSON.'
       );
     }
-  }, [flushAllPending, pushToast, recordEvent]);
+  }, [flushAllPending, pushToast, recordEvent, settings.styleLinterWords]);
 
   const importJsonBackupFile = useCallback(
     async (file: File) => {
@@ -1777,6 +1833,11 @@ export function useStudioStore() {
         const restored = await adapter.importProjectSnapshot(
           validation.snapshot
         );
+        if (Array.isArray(validation.snapshot.styleLinterWords)) {
+          await updateSettings({
+            styleLinterWords: validation.snapshot.styleLinterWords,
+          });
+        }
         const updatedList = await adapter.listProjects();
         setProjects(updatedList);
         await loadProjectData(adapter, restored);
@@ -1794,10 +1855,66 @@ export function useStudioStore() {
         );
       }
     },
-    [flushAllPending, loadProjectData, pushToast]
+    [flushAllPending, loadProjectData, pushToast, updateSettings]
   );
 
-  // Stage 6C: Full Project ZIP Backup & Verified Restore
+  // Stage 6C + 7D: Full Project ZIP Backup & Verified Restore (with Dedicated Backup Folder support)
+  const selectBackupFolder = useCallback(async () => {
+    try {
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.writingStudioDesktop?.pickBackupFolder === 'function'
+      ) {
+        const res = await window.writingStudioDesktop.pickBackupFolder();
+        if (!res) return;
+        backupDirHandleRef.current = null;
+        await updateSettings({
+          backupFolderName: res.name,
+          backupFolderPath: res.path,
+        });
+        pushToast('success', `Папку для бекапів «${res.name}» обрано.`);
+        return;
+      }
+
+      const win = window as FilePickerWindow;
+      if (typeof win.showDirectoryPicker === 'function') {
+        const handle = await win.showDirectoryPicker({ mode: 'readwrite' });
+        backupDirHandleRef.current = handle;
+        await updateSettings({
+          backupFolderName: handle.name,
+          backupFolderPath: null,
+        });
+        pushToast('success', `Папку для бекапів «${handle.name}» підключено.`);
+        return;
+      }
+
+      pushToast(
+        'info',
+        'Цей браузер не підтримує прямий вибір папки. ZIP-бекапи зберігатимуться через стандартне завантаження браузера.'
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      pushToast(
+        'info',
+        'Вибір локальної папки заблоковано пісочницею браузера. ZIP-бекапи зберігатимуться через стандартне завантаження браузера.'
+      );
+    }
+  }, [pushToast, updateSettings]);
+
+  const clearBackupFolder = useCallback(async () => {
+    backupDirHandleRef.current = null;
+    await updateSettings({
+      backupFolderName: null,
+      backupFolderPath: null,
+    });
+    pushToast(
+      'info',
+      'Папку для бекапів скинуто — використовується стандартне завантаження браузера.'
+    );
+  }, [pushToast, updateSettings]);
+
   const exportProjectZip = useCallback(async () => {
     await flushAllPending();
     const adapter = adapterRef.current;
@@ -1805,9 +1922,12 @@ export function useStudioStore() {
     if (!adapter || !proj) return;
 
     try {
-      const snapshot = await adapter.exportProjectSnapshot(proj.id);
+      const baseSnapshot = await adapter.exportProjectSnapshot(proj.id);
+      const snapshot: ProjectSnapshot = {
+        ...baseSnapshot,
+        styleLinterWords: settings.styleLinterWords,
+      };
       const { blob } = await buildProjectZipBackup(snapshot);
-      const url = URL.createObjectURL(blob);
       const safeName =
         proj.title
           .toLowerCase()
@@ -1816,6 +1936,61 @@ export function useStudioStore() {
       const dateTag = new Date().toISOString().slice(0, 10);
       const filename = `${safeName}-backup-${dateTag}.zip`;
 
+      // 1. Electron Desktop Bridge direct write to backup folder
+      if (
+        settings.backupFolderPath &&
+        typeof window !== 'undefined' &&
+        typeof window.writingStudioDesktop?.writeBinaryFile === 'function'
+      ) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        await window.writingStudioDesktop.writeBinaryFile(
+          settings.backupFolderPath,
+          filename,
+          bytes
+        );
+        await recordEvent(
+          proj.id,
+          'json_exported',
+          `Збережено ZIP-архів проєкту в папку бекапів (${filename})`
+        );
+        pushToast(
+          'success',
+          `ZIP-бекап збережено в папку «${
+            settings.backupFolderName || settings.backupFolderPath
+          }» (${filename}).`
+        );
+        return;
+      }
+
+      // 2. Browser File System Access API directory handle direct write
+      if (backupDirHandleRef.current) {
+        try {
+          const fileHandle = await backupDirHandleRef.current.getFileHandle(
+            filename,
+            { create: true }
+          );
+          const writable = await fileHandle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+
+          await recordEvent(
+            proj.id,
+            'json_exported',
+            `Збережено ZIP-архів проєкту в папку «${backupDirHandleRef.current.name}» (${filename})`
+          );
+          pushToast(
+            'success',
+            `ZIP-бекап збережено в папку «${backupDirHandleRef.current.name}» (${filename}).`
+          );
+          return;
+        } catch {
+          // Fall back to standard browser download if permission expired
+          backupDirHandleRef.current = null;
+        }
+      }
+
+      // 3. Standard browser download fallback
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
       link.download = filename;
@@ -1838,7 +2013,14 @@ export function useStudioStore() {
           : 'Не вдалося створити ZIP-бекап проєкту.'
       );
     }
-  }, [flushAllPending, pushToast, recordEvent]);
+  }, [
+    flushAllPending,
+    pushToast,
+    recordEvent,
+    settings.backupFolderName,
+    settings.backupFolderPath,
+    settings.styleLinterWords,
+  ]);
 
   const restoreVerifiedProjectSnapshot = useCallback(
     async (snapshot: ProjectSnapshot) => {
@@ -1848,6 +2030,11 @@ export function useStudioStore() {
 
       try {
         const restored = await adapter.importProjectSnapshot(snapshot);
+        if (Array.isArray(snapshot.styleLinterWords)) {
+          await updateSettings({
+            styleLinterWords: snapshot.styleLinterWords,
+          });
+        }
         const updatedList = await adapter.listProjects();
         setProjects(updatedList);
         await loadProjectData(adapter, restored);
@@ -1865,7 +2052,7 @@ export function useStudioStore() {
         );
       }
     },
-    [flushAllPending, loadProjectData, pushToast]
+    [flushAllPending, loadProjectData, pushToast, updateSettings]
   );
 
   // Stage 6B: Offline Book Manuscript Export (.md / .txt / .html / Print-PDF)
@@ -3946,6 +4133,545 @@ export function useStudioStore() {
     [activeEntityId, flushAllPending, pushToast, recordEvent]
   );
 
+  // Stage 7D: Linked Source Document (.md / .txt) Pull & Push
+  const buildPullPreview = useCallback(
+    (rawText: string, fileName: string): LinkedDocumentPullPreview => {
+      const parsed = parseMarkdownImport(rawText, fileName);
+      const rawChapters = parsed.hasH2Headings
+        ? parsed.splitChapters
+        : [parsed.singleChapter];
+
+      const chapters: ParsedMdChapter[] = rawChapters
+        .map((ch) => ({
+          title: ch.title.trim() || 'Розділ',
+          // Strip trailing --- horizontal rule separator added by buildBookMarkdown
+          content: ch.content.replace(/(?:\r?\n)+---\s*$/, '').trim(),
+        }))
+        .filter((ch) => ch.title.length > 0 || ch.content.length > 0);
+
+      const existingTitles = new Set(
+        chaptersMetaRef.current.map((m) =>
+          m.title.trim().toLocaleLowerCase('uk-UA')
+        )
+      );
+
+      let updatedCount = 0;
+      let createdCount = 0;
+      const seenInImport = new Set<string>();
+
+      for (const ch of chapters) {
+        const normTitle = ch.title.toLocaleLowerCase('uk-UA');
+        if (existingTitles.has(normTitle) && !seenInImport.has(normTitle)) {
+          updatedCount += 1;
+          seenInImport.add(normTitle);
+        } else {
+          createdCount += 1;
+        }
+      }
+
+      return {
+        fileName,
+        chapters,
+        updatedCount,
+        createdCount,
+      };
+    },
+    []
+  );
+
+  const pickLinkedDocument = useCallback(async (): Promise<{
+    status: 'linked' | 'fallback_input' | 'cancelled';
+  }> => {
+    const adapter = adapterRef.current;
+    const proj = activeProjectRef.current;
+    if (!adapter || !proj) return { status: 'cancelled' };
+
+    try {
+      // 1. Electron Desktop Bridge native file picker
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.writingStudioDesktop?.pickDocumentFile === 'function'
+      ) {
+        const picked = await window.writingStudioDesktop.pickDocumentFile();
+        if (!picked) return { status: 'cancelled' };
+
+        const now = new Date().toISOString();
+        const updatedProj: BookProject = {
+          ...proj,
+          updatedAt: now,
+          linkedDocument: {
+            fileName: picked.name,
+            filePath: picked.path,
+            lastSyncedAt: proj.linkedDocument?.lastSyncedAt ?? null,
+            lastDirection: proj.linkedDocument?.lastDirection ?? null,
+          },
+        };
+        await adapter.saveProject(updatedProj);
+        activeProjectRef.current = updatedProj;
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        pushToast(
+          'success',
+          `Документ «${picked.name}» прив’язано до книги.`
+        );
+        return { status: 'linked' };
+      }
+
+      // 2. Browser File System Access API
+      const win = window as FilePickerWindow;
+      if (typeof win.showOpenFilePicker === 'function') {
+        const handles = await win.showOpenFilePicker({
+          multiple: false,
+          types: [
+            {
+              description: 'Рукопис (.md, .txt)',
+              accept: {
+                'text/markdown': ['.md', '.markdown'],
+                'text/plain': ['.txt'],
+              },
+            },
+          ],
+        });
+        const handle = handles?.[0];
+        if (!handle) return { status: 'cancelled' };
+
+        linkedDocHandlesRef.current.set(proj.id, handle);
+        const now = new Date().toISOString();
+        const updatedProj: BookProject = {
+          ...proj,
+          updatedAt: now,
+          linkedDocument: {
+            fileName: handle.name,
+            filePath: null,
+            lastSyncedAt: proj.linkedDocument?.lastSyncedAt ?? null,
+            lastDirection: proj.linkedDocument?.lastDirection ?? null,
+          },
+        };
+        await adapter.saveProject(updatedProj);
+        activeProjectRef.current = updatedProj;
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+        pushToast(
+          'success',
+          `Документ «${handle.name}» прив’язано до книги.`
+        );
+        return { status: 'linked' };
+      }
+
+      return { status: 'fallback_input' };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return { status: 'cancelled' };
+      }
+      return { status: 'fallback_input' };
+    }
+  }, [pushToast]);
+
+  const bindFallbackLinkedDocumentFile = useCallback(
+    async (
+      file: File
+    ): Promise<LinkedDocumentPullPreview | null> => {
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return null;
+
+      try {
+        const text = await file.text();
+        linkedDocFallbackTextRef.current.set(proj.id, {
+          fileName: file.name,
+          text,
+        });
+
+        const now = new Date().toISOString();
+        const updatedProj: BookProject = {
+          ...proj,
+          updatedAt: now,
+          linkedDocument: {
+            fileName: file.name,
+            filePath: null,
+            lastSyncedAt: proj.linkedDocument?.lastSyncedAt ?? null,
+            lastDirection: proj.linkedDocument?.lastDirection ?? null,
+          },
+        };
+        await adapter.saveProject(updatedProj);
+        activeProjectRef.current = updatedProj;
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+
+        return buildPullPreview(text, file.name);
+      } catch (err) {
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Не вдалося прочитати файл: ${err.message}`
+            : 'Не вдалося прочитати обраний документ.'
+        );
+        return null;
+      }
+    },
+    [buildPullPreview, pushToast]
+  );
+
+  const preparePullFromLinkedDocument = useCallback(async (): Promise<
+    | { status: 'ready'; preview: LinkedDocumentPullPreview }
+    | { status: 'needs_file' }
+    | { status: 'error' }
+  > => {
+    const proj = activeProjectRef.current;
+    const linked = proj?.linkedDocument;
+    if (!proj || !linked) return { status: 'needs_file' };
+
+    try {
+      // 1. Electron desktop bridge readTextFile
+      if (
+        linked.filePath &&
+        typeof window !== 'undefined' &&
+        typeof window.writingStudioDesktop?.readTextFile === 'function'
+      ) {
+        const text = await window.writingStudioDesktop.readTextFile(
+          linked.filePath
+        );
+        return {
+          status: 'ready',
+          preview: buildPullPreview(text, linked.fileName),
+        };
+      }
+
+      // 2. Session FileSystemFileHandle
+      const handle = linkedDocHandlesRef.current.get(proj.id);
+      if (handle) {
+        const file = await handle.getFile();
+        const text = await file.text();
+        return {
+          status: 'ready',
+          preview: buildPullPreview(text, handle.name),
+        };
+      }
+
+      // 3. Session fallback file content
+      const fallback = linkedDocFallbackTextRef.current.get(proj.id);
+      if (fallback) {
+        return {
+          status: 'ready',
+          preview: buildPullPreview(fallback.text, fallback.fileName),
+        };
+      }
+
+      return { status: 'needs_file' };
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? `Помилка читання пов’язаного документа: ${err.message}`
+          : 'Не вдалося прочитати пов’язаний документ.'
+      );
+      return { status: 'error' };
+    }
+  }, [buildPullPreview, pushToast]);
+
+  const applyPullFromLinkedDocument = useCallback(
+    async (preview: LinkedDocumentPullPreview) => {
+      await flushAllPending();
+      const adapter = adapterRef.current;
+      const proj = activeProjectRef.current;
+      if (!adapter || !proj) return;
+
+      if (preview.chapters.length === 0) {
+        pushToast('warning', 'У документі не знайдено тексту для синхронізації.');
+        return;
+      }
+
+      const now = new Date().toISOString();
+      try {
+        setSaveStatus('saving');
+
+        const nextMetas = [...chaptersMetaRef.current];
+        const parts = [...structure.parts];
+        let targetPart = parts[0];
+        if (!targetPart) {
+          targetPart = {
+            id: createId('part'),
+            title: 'Частина I',
+            order: 0,
+            chapterIds: [],
+          };
+          parts.push(targetPart);
+        }
+
+        const matchedMetaIds = new Set<string>();
+        const newChapterIds: string[] = [];
+        let firstTouchedId: string | null = null;
+        let activeChapterNewContent: string | null = null;
+
+        for (const incoming of preview.chapters) {
+          const normTitle = incoming.title.trim().toLocaleLowerCase('uk-UA');
+          const existingIdx = nextMetas.findIndex(
+            (m) =>
+              !matchedMetaIds.has(m.id) &&
+              m.title.trim().toLocaleLowerCase('uk-UA') === normTitle
+          );
+
+          if (existingIdx !== -1) {
+            const existing = nextMetas[existingIdx];
+            matchedMetaIds.add(existing.id);
+            const updatedMeta: ChapterMeta = {
+              ...existing,
+              title: incoming.title.trim() || existing.title,
+              wordCount: countWords(incoming.content),
+              updatedAt: now,
+            };
+            nextMetas[existingIdx] = updatedMeta;
+            await adapter.saveChapterMeta(proj.id, updatedMeta);
+            await adapter.saveChapterContent(
+              proj.id,
+              updatedMeta.id,
+              incoming.content
+            );
+            if (!firstTouchedId) firstTouchedId = updatedMeta.id;
+            if (activeChapterId === updatedMeta.id) {
+              activeChapterNewContent = incoming.content;
+            }
+          } else {
+            const chId = createId('ch');
+            const newMeta: ChapterMeta = {
+              id: chId,
+              partId: targetPart.id,
+              title: incoming.title.trim() || `Розділ ${nextMetas.length + 1}`,
+              order: targetPart.chapterIds.length + newChapterIds.length,
+              status: 'draft',
+              wordCount: countWords(incoming.content),
+              createdAt: now,
+              updatedAt: now,
+            };
+            nextMetas.push(newMeta);
+            newChapterIds.push(chId);
+            await adapter.saveChapterMeta(proj.id, newMeta);
+            await adapter.saveChapterContent(proj.id, chId, incoming.content);
+            if (!firstTouchedId) firstTouchedId = chId;
+          }
+        }
+
+        const nextStructure: ManuscriptStructure = {
+          parts: parts.map((p) =>
+            p.id === targetPart!.id
+              ? { ...p, chapterIds: [...p.chapterIds, ...newChapterIds] }
+              : p
+          ),
+        };
+        await adapter.saveStructure(proj.id, nextStructure);
+
+        const updatedProj: BookProject = {
+          ...proj,
+          updatedAt: now,
+          linkedDocument: {
+            fileName: preview.fileName,
+            filePath: proj.linkedDocument?.filePath ?? null,
+            lastSyncedAt: now,
+            lastDirection: 'pull',
+          },
+        };
+        await adapter.saveProject(updatedProj);
+
+        chaptersMetaRef.current = nextMetas;
+        setChaptersMeta(nextMetas);
+        setStructure(nextStructure);
+        activeProjectRef.current = updatedProj;
+        setActiveProject(updatedProj);
+        setProjects((prev) =>
+          prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+        );
+
+        if (activeChapterNewContent !== null) {
+          setChapterContent(activeChapterNewContent);
+        } else if (!activeChapterId && firstTouchedId) {
+          const content = await adapter.getChapterContent(
+            proj.id,
+            firstTouchedId
+          );
+          setActiveChapterId(firstTouchedId);
+          setChapterContent(content);
+        }
+
+        setLastSavedAt(now);
+        setSaveStatus('saved');
+
+        await recordEvent(
+          proj.id,
+          'md_imported',
+          `Синхронізовано з «${preview.fileName}»: оновлено ${preview.updatedCount}, додано ${preview.createdCount}`
+        );
+        pushToast(
+          'success',
+          `Підтягнуто з «${preview.fileName}»: оновлено ${preview.updatedCount}, нових розділів — ${preview.createdCount}.`
+        );
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Помилка синхронізації з файлом: ${err.message}`
+            : 'Не вдалося оновити розділи з пов’язаного документа.'
+        );
+      }
+    },
+    [
+      activeChapterId,
+      flushAllPending,
+      pushToast,
+      recordEvent,
+      structure.parts,
+    ]
+  );
+
+  const pushToLinkedDocument = useCallback(async () => {
+    await flushAllPending();
+    const adapter = adapterRef.current;
+    const proj = activeProjectRef.current;
+    if (!adapter || !proj) return;
+
+    const stats = computeBookExportPreviewStats(structure, chaptersMeta, 'all');
+    if (stats.chaptersCount === 0) {
+      pushToast('warning', 'У книзі ще немає розділів для запису у файл.');
+      return;
+    }
+
+    try {
+      const chaptersContent: Record<string, string> = {};
+      for (const group of stats.orderedParts) {
+        for (const ch of group.chapters) {
+          const rawContent = await adapter.getChapterContent(proj.id, ch.id);
+          chaptersContent[ch.id] = rawContent ?? '';
+        }
+      }
+
+      // Clean manuscript prose with ## Chapter headings, strictly excluding private notes
+      const mdText = buildBookMarkdown({
+        project: proj,
+        structure,
+        chaptersMeta,
+        chaptersContent,
+        options: {
+          chapterFilter: 'all',
+          includeTitlePage: false,
+          includeTableOfContents: false,
+          includePartHeadings: false,
+          chapterPageBreaks: false,
+        },
+      });
+
+      const linked = proj.linkedDocument;
+      const targetFileName =
+        linked?.fileName || buildBookExportFilename(proj.title, 'md');
+      const now = new Date().toISOString();
+
+      let wroteDirectly = false;
+
+      // 1. Electron Desktop Bridge direct write
+      if (
+        linked?.filePath &&
+        typeof window !== 'undefined' &&
+        typeof window.writingStudioDesktop?.writeTextFile === 'function'
+      ) {
+        await window.writingStudioDesktop.writeTextFile(
+          linked.filePath,
+          mdText
+        );
+        wroteDirectly = true;
+      } else {
+        // 2. Browser FileSystemFileHandle direct write
+        const handle = linkedDocHandlesRef.current.get(proj.id);
+        if (handle && typeof handle.createWritable === 'function') {
+          const writable = await handle.createWritable();
+          await writable.write(mdText);
+          await writable.close();
+          wroteDirectly = true;
+        }
+      }
+
+      // Keep in-memory fallback text in sync too
+      linkedDocFallbackTextRef.current.set(proj.id, {
+        fileName: targetFileName,
+        text: mdText,
+      });
+
+      if (!wroteDirectly) {
+        triggerTextFileDownload(
+          mdText,
+          targetFileName,
+          'text/markdown;charset=utf-8'
+        );
+      }
+
+      const updatedProj: BookProject = {
+        ...proj,
+        updatedAt: now,
+        linkedDocument: {
+          fileName: targetFileName,
+          filePath: linked?.filePath ?? null,
+          lastSyncedAt: now,
+          lastDirection: 'push',
+        },
+      };
+      await adapter.saveProject(updatedProj);
+      activeProjectRef.current = updatedProj;
+      setActiveProject(updatedProj);
+      setProjects((prev) =>
+        prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+      );
+
+      if (wroteDirectly) {
+        pushToast(
+          'success',
+          `Рукопис успішно записано у файл «${targetFileName}» (без приватних нотаток).`
+        );
+      } else {
+        pushToast(
+          'info',
+          `Прямий запис недоступний у пісочниці браузера — оновлений файл «${targetFileName}» завантажено.`
+        );
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? `Помилка запису у файл: ${err.message}`
+          : 'Не вдалося записати рукопис у пов’язаний документ.'
+      );
+    }
+  }, [chaptersMeta, flushAllPending, pushToast, structure]);
+
+  const unlinkProjectDocument = useCallback(async () => {
+    const adapter = adapterRef.current;
+    const proj = activeProjectRef.current;
+    if (!adapter || !proj) return;
+
+    linkedDocHandlesRef.current.delete(proj.id);
+    linkedDocFallbackTextRef.current.delete(proj.id);
+
+    const now = new Date().toISOString();
+    const updatedProj: BookProject = {
+      ...proj,
+      updatedAt: now,
+      linkedDocument: null,
+    };
+    await adapter.saveProject(updatedProj);
+    activeProjectRef.current = updatedProj;
+    setActiveProject(updatedProj);
+    setProjects((prev) =>
+      prev.map((p) => (p.id === updatedProj.id ? updatedProj : p))
+    );
+    pushToast(
+      'info',
+      'Пов’язаний документ відв’язано. Розділи книги залишилися без змін.'
+    );
+  }, [pushToast]);
+
   const activeNote = activeChapterId
     ? chapterNotesMap[activeChapterId] ?? null
     : null;
@@ -4035,5 +4761,14 @@ export function useStudioStore() {
     exportProjectZip,
     restoreVerifiedProjectSnapshot,
     exportBookManuscript,
+    loadAllChaptersContent,
+    selectBackupFolder,
+    clearBackupFolder,
+    pickLinkedDocument,
+    bindFallbackLinkedDocumentFile,
+    preparePullFromLinkedDocument,
+    applyPullFromLinkedDocument,
+    pushToLinkedDocument,
+    unlinkProjectDocument,
   };
 }

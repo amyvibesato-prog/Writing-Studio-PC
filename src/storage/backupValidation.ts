@@ -99,6 +99,32 @@ export function validateProjectSnapshot(
   }
 
   const now = new Date().toISOString();
+  let linkedDocument: BookProject['linkedDocument'] = undefined;
+  if (isRecord(rawProject.linkedDocument)) {
+    const rawLinked = rawProject.linkedDocument;
+    if (
+      typeof rawLinked.fileName === 'string' &&
+      rawLinked.fileName.trim()
+    ) {
+      linkedDocument = {
+        fileName: rawLinked.fileName.trim(),
+        filePath:
+          typeof rawLinked.filePath === 'string' && rawLinked.filePath.trim()
+            ? rawLinked.filePath.trim()
+            : null,
+        lastSyncedAt:
+          typeof rawLinked.lastSyncedAt === 'string'
+            ? rawLinked.lastSyncedAt
+            : null,
+        lastDirection:
+          rawLinked.lastDirection === 'pull' ||
+          rawLinked.lastDirection === 'push'
+            ? rawLinked.lastDirection
+            : null,
+      };
+    }
+  }
+
   const project: BookProject = {
     id:
       typeof rawProject.id === 'string' && rawProject.id.trim()
@@ -117,6 +143,7 @@ export function validateProjectSnapshot(
     aiPermissions: rawProject.aiPermissions
       ? normalizeAiPermissions(rawProject.aiPermissions)
       : undefined,
+    linkedDocument,
   };
 
   const parts: Part[] = [];
@@ -1081,6 +1108,13 @@ export function validateProjectSnapshot(
     }
   }
 
+  const styleLinterWords = Array.isArray(raw.styleLinterWords)
+    ? raw.styleLinterWords
+        .filter((w): w is string => typeof w === 'string')
+        .map((w) => w.trim())
+        .filter((w) => w.length > 0)
+    : undefined;
+
   return {
     ok: true,
     snapshot: {
@@ -1102,6 +1136,7 @@ export function validateProjectSnapshot(
       aiExports,
       aiImports,
       aiProposals,
+      styleLinterWords,
     },
   };
 }

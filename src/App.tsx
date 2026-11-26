@@ -1,8 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStudioStore } from './hooks/useStudioStore';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
 import { CreateProjectModal, MdImportModal } from './components/Modals';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
+import {
+  formatHotkeyLabel,
+  matchesHotkey,
+  normalizeEditorHotkeys,
+} from './utils/hotkeyUtils';
 import { WelcomeView } from './views/WelcomeView';
 import { DashboardView } from './views/DashboardView';
 import { ManuscriptView } from './views/ManuscriptView';
@@ -18,6 +24,72 @@ export default function App() {
   const [createProjectModalOpen, setCreateProjectModalOpen] = useState(false);
   const [mdImportModalOpen, setMdImportModalOpen] = useState(false);
   const [mdImportNewBook, setMdImportNewBook] = useState(false);
+
+  // Stage 7A: Global Book Search state
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [allChaptersContent, setAllChaptersContent] = useState<
+    Record<string, string>
+  >({});
+  const [loadingSearchChapters, setLoadingSearchChapters] = useState(false);
+  const [pendingSearchJump, setPendingSearchJump] = useState<{
+    chapterId: string;
+    startOffset: number;
+    endOffset: number;
+    token: number;
+  } | null>(null);
+  const [relationsSearchHint, setRelationsSearchHint] = useState<string | null>(
+    null
+  );
+
+  const hotkeys = useMemo(
+    () => normalizeEditorHotkeys(store.settings.hotkeys),
+    [store.settings.hotkeys]
+  );
+  const globalSearchHotkeyLabel = useMemo(
+    () => formatHotkeyLabel(hotkeys.toggleGlobalSearch),
+    [hotkeys.toggleGlobalSearch]
+  );
+
+  useEffect(() => {
+    if (!globalSearchOpen || !store.activeProject) return;
+    let cancelled = false;
+    setLoadingSearchChapters(true);
+    void store
+      .loadAllChaptersContent()
+      .then((map) => {
+        if (!cancelled) {
+          setAllChaptersContent(map);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingSearchChapters(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    globalSearchOpen,
+    store.activeProject,
+    store.activeChapterId,
+    store.chapterContent,
+    store.chaptersMeta,
+    store.loadAllChaptersContent,
+  ]);
+
+  useEffect(() => {
+    if (!store.activeProject) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchesHotkey(e, hotkeys.toggleGlobalSearch)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setGlobalSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [hotkeys.toggleGlobalSearch, store.activeProject]);
 
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -100,6 +172,8 @@ export default function App() {
               pendingProposalsCount={
                 store.aiProposals.filter((p) => p.status === 'PENDING').length
               }
+              onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
+              globalSearchHotkeyLabel={globalSearchHotkeyLabel}
             />
           )}
 
@@ -204,6 +278,10 @@ export default function App() {
                 void store.moveChapterToPart(chId, targetPartId)
               }
               onDeleteChapter={(id) => void store.deleteChapter(id)}
+              onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
+              pendingSearchJump={pendingSearchJump}
+              onConsumeSearchJump={() => setPendingSearchJump(null)}
+              onLoadAllChaptersContent={store.loadAllChaptersContent}
             />
           )}
 
@@ -264,6 +342,8 @@ export default function App() {
                 void store.updateWorldRelation(id, payload)
               }
               onDeleteRelation={(id) => void store.deleteWorldRelation(id)}
+              initialSearchQuery={relationsSearchHint}
+              onConsumeInitialSearchQuery={() => setRelationsSearchHint(null)}
             />
           )}
 
@@ -325,6 +405,20 @@ export default function App() {
               onRestoreZipSnapshot={(snap) =>
                 void store.restoreVerifiedProjectSnapshot(snap)
               }
+              onSelectBackupFolder={() => void store.selectBackupFolder()}
+              onClearBackupFolder={() => void store.clearBackupFolder()}
+              onPickLinkedDocument={store.pickLinkedDocument}
+              onBindFallbackLinkedDocumentFile={
+                store.bindFallbackLinkedDocumentFile
+              }
+              onPreparePullFromLinkedDocument={
+                store.preparePullFromLinkedDocument
+              }
+              onApplyPullFromLinkedDocument={(preview) =>
+                void store.applyPullFromLinkedDocument(preview)
+              }
+              onPushToLinkedDocument={() => void store.pushToLinkedDocument()}
+              onUnlinkProjectDocument={() => void store.unlinkProjectDocument()}
               onUpdateProjectMeta={(data) => void store.updateProjectMeta(data)}
               onDeleteProject={(id) => void store.deleteProject(id)}
             />
@@ -352,6 +446,40 @@ export default function App() {
           void store.importMarkdownChapters(payload);
         }}
       />
+
+      {store.activeProject && (
+        <GlobalSearchModal
+          open={globalSearchOpen}
+          onClose={() => setGlobalSearchOpen(false)}
+          structure={store.structure}
+          chaptersMeta={store.chaptersMeta}
+          chaptersContent={allChaptersContent}
+          loadingChapters={loadingSearchChapters}
+          worldSchema={store.worldSchema}
+          worldEntities={store.worldEntities}
+          worldRelations={store.worldRelations}
+          hotkeyLabel={globalSearchHotkeyLabel}
+          onSelectManuscriptMatch={(chapterId, startOffset, endOffset) => {
+            setFocusMode(false);
+            setPendingSearchJump({
+              chapterId,
+              startOffset,
+              endOffset,
+              token: Date.now(),
+            });
+            void store.openChapterInEditor(chapterId);
+          }}
+          onSelectWorldEntity={(entityId) => {
+            setFocusMode(false);
+            void store.openEntityInWorld(entityId);
+          }}
+          onSelectRelation={(_relationId, queryHint) => {
+            setFocusMode(false);
+            setRelationsSearchHint(queryHint);
+            handleNavigate('relations');
+          }}
+        />
+      )}
 
       <ToastContainer toasts={store.toasts} onDismiss={store.dismissToast} />
     </>

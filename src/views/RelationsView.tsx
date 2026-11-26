@@ -67,6 +67,8 @@ interface RelationsViewProps {
   onCreateRelation: (payload: RelationFormPayload) => void;
   onUpdateRelation: (relationId: string, payload: RelationFormPayload) => void;
   onDeleteRelation: (relationId: string) => void;
+  initialSearchQuery?: string | null;
+  onConsumeInitialSearchQuery?: () => void;
 }
 
 export function RelationsView({
@@ -83,11 +85,20 @@ export function RelationsView({
   onCreateRelation,
   onUpdateRelation,
   onDeleteRelation,
+  initialSearchQuery,
+  onConsumeInitialSearchQuery,
 }: RelationsViewProps) {
   const [viewMode, setViewMode] = useState<RelationsViewMode>('list');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery ?? '');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [entityFilter, setEntityFilter] = useState<string>('ALL');
+
+  React.useEffect(() => {
+    if (initialSearchQuery) {
+      setSearchQuery(initialSearchQuery);
+      onConsumeInitialSearchQuery?.();
+    }
+  }, [initialSearchQuery, onConsumeInitialSearchQuery]);
 
   const [typesModalOpen, setTypesModalOpen] = useState(false);
   const [relationModalOpen, setRelationModalOpen] = useState(false);

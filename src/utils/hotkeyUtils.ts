@@ -1,6 +1,7 @@
 import {
   DEFAULT_EDITOR_HOTKEYS,
   DEFAULT_EDITOR_SETTINGS,
+  DEFAULT_STYLE_LINTER_WORDS,
   type EditorFontFamily,
   type EditorHotkeyAction,
   type EditorHotkeys,
@@ -191,6 +192,7 @@ export function normalizeEditorHotkeys(
     toggleDrawer: pick('toggleDrawer'),
     toggleFocusMode: pick('toggleFocusMode'),
     toggleSearch: pick('toggleSearch'),
+    toggleGlobalSearch: pick('toggleGlobalSearch'),
   };
 }
 
@@ -204,7 +206,8 @@ export function areHotkeysEqual(
     normA.toggleTypographyMenu === normB.toggleTypographyMenu &&
     normA.toggleDrawer === normB.toggleDrawer &&
     normA.toggleFocusMode === normB.toggleFocusMode &&
-    normA.toggleSearch === normB.toggleSearch
+    normA.toggleSearch === normB.toggleSearch &&
+    normA.toggleGlobalSearch === normB.toggleGlobalSearch
   );
 }
 
@@ -228,6 +231,23 @@ export function normalizeEditorSettings(raw: unknown): EditorSettings {
       ? obj.fontFamily
       : 'serif';
 
+  let styleLinterWords: string[];
+  if (Array.isArray(obj.styleLinterWords)) {
+    const seen = new Set<string>();
+    styleLinterWords = [];
+    for (const item of obj.styleLinterWords) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLocaleLowerCase('uk-UA');
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      styleLinterWords.push(trimmed);
+    }
+  } else {
+    styleLinterWords = [...DEFAULT_STYLE_LINTER_WORDS];
+  }
+
   return {
     theme,
     fontFamily,
@@ -247,5 +267,14 @@ export function normalizeEditorSettings(raw: unknown): EditorSettings {
     customContextMenu: obj.customContextMenu !== false,
     alwaysCustomContextMenu: obj.alwaysCustomContextMenu === true,
     hotkeys: normalizeEditorHotkeys(obj.hotkeys),
+    styleLinterWords,
+    backupFolderName:
+      typeof obj.backupFolderName === 'string' && obj.backupFolderName.trim()
+        ? obj.backupFolderName.trim()
+        : null,
+    backupFolderPath:
+      typeof obj.backupFolderPath === 'string' && obj.backupFolderPath.trim()
+        ? obj.backupFolderPath.trim()
+        : null,
   };
 }

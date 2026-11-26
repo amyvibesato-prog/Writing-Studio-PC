@@ -62,6 +62,13 @@ export function normalizeAiPermissions(raw: unknown): AiProjectPermissions {
   };
 }
 
+export interface LinkedDocumentInfo {
+  fileName: string;
+  filePath?: string | null;
+  lastSyncedAt?: string | null;
+  lastDirection?: 'pull' | 'push' | null;
+}
+
 export interface BookProject {
   id: string;
   title: string;
@@ -72,6 +79,7 @@ export interface BookProject {
   schemaVersion: 2;
   protocolVersion: '2.0';
   aiPermissions?: AiProjectPermissions;
+  linkedDocument?: LinkedDocumentInfo | null;
 }
 
 export interface Part {
@@ -574,6 +582,7 @@ export interface EditorHotkeys {
   toggleDrawer: string;
   toggleFocusMode: string;
   toggleSearch: string;
+  toggleGlobalSearch: string;
 }
 
 export type EditorHotkeyAction = keyof EditorHotkeys;
@@ -583,6 +592,7 @@ export const DEFAULT_EDITOR_HOTKEYS: EditorHotkeys = {
   toggleDrawer: 'Ctrl+KeyB',
   toggleFocusMode: 'Ctrl+Shift+KeyF',
   toggleSearch: 'Ctrl+KeyF',
+  toggleGlobalSearch: 'Ctrl+KeyK',
 };
 
 export const HOTKEY_ACTION_LABELS: Record<EditorHotkeyAction, string> = {
@@ -590,6 +600,7 @@ export const HOTKEY_ACTION_LABELS: Record<EditorHotkeyAction, string> = {
   toggleDrawer: 'Навігація та структура рукопису',
   toggleFocusMode: 'Режим фокусу',
   toggleSearch: 'Пошук у розділі',
+  toggleGlobalSearch: 'Глобальний пошук по книзі',
 };
 
 export const HOTKEY_ACTION_ORDER: EditorHotkeyAction[] = [
@@ -597,6 +608,16 @@ export const HOTKEY_ACTION_ORDER: EditorHotkeyAction[] = [
   'toggleDrawer',
   'toggleFocusMode',
   'toggleSearch',
+  'toggleGlobalSearch',
+];
+
+export const DEFAULT_STYLE_LINTER_WORDS: string[] = [
+  'раптом',
+  'начебто',
+  'якимось чином',
+  'несподівано',
+  'серце забилося швидше',
+  'повітря наповнилося',
 ];
 
 export interface EditorSettings {
@@ -610,6 +631,9 @@ export interface EditorSettings {
   customContextMenu?: boolean;
   alwaysCustomContextMenu?: boolean;
   hotkeys?: EditorHotkeys;
+  styleLinterWords?: string[];
+  backupFolderName?: string | null;
+  backupFolderPath?: string | null;
 }
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -623,6 +647,9 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   customContextMenu: true,
   alwaysCustomContextMenu: false,
   hotkeys: { ...DEFAULT_EDITOR_HOTKEYS },
+  styleLinterWords: [...DEFAULT_STYLE_LINTER_WORDS],
+  backupFolderName: null,
+  backupFolderPath: null,
 };
 
 export type StorageMode = 'indexeddb' | 'filesystem';
@@ -1019,6 +1046,7 @@ export interface ProjectSnapshot {
   aiExports?: AiExportRecord[];
   aiImports?: AiImportSession[];
   aiProposals?: AiProposal[];
+  styleLinterWords?: string[];
 }
 
 export interface ToastNotice {

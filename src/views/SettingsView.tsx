@@ -2,11 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   AlertTriangle,
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Download,
+  ExternalLink,
+  FileText,
   FolderOpen,
   HardDrive,
+  Heart,
   History,
   Keyboard,
+  Link2Off,
   Moon,
   RotateCcw,
   ShieldCheck,
@@ -14,6 +20,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { openMonobankSupportJar } from '../constants/support';
+import type { LinkedDocumentPullPreview } from '../hooks/useStudioStore';
 import {
   DEFAULT_EDITOR_HOTKEYS,
   HOTKEY_ACTION_LABELS,
@@ -78,6 +86,24 @@ interface SettingsViewProps {
   onImportJson: () => void;
   onExportZip: () => Promise<void> | void;
   onRestoreZipSnapshot: (snapshot: ProjectSnapshot) => Promise<void> | void;
+  onSelectBackupFolder?: () => Promise<void> | void;
+  onClearBackupFolder?: () => Promise<void> | void;
+  onPickLinkedDocument?: () => Promise<{
+    status: 'linked' | 'fallback_input' | 'cancelled';
+  }>;
+  onBindFallbackLinkedDocumentFile?: (
+    file: File
+  ) => Promise<LinkedDocumentPullPreview | null>;
+  onPreparePullFromLinkedDocument?: () => Promise<
+    | { status: 'ready'; preview: LinkedDocumentPullPreview }
+    | { status: 'needs_file' }
+    | { status: 'error' }
+  >;
+  onApplyPullFromLinkedDocument?: (
+    preview: LinkedDocumentPullPreview
+  ) => Promise<void> | void;
+  onPushToLinkedDocument?: () => Promise<void> | void;
+  onUnlinkProjectDocument?: () => Promise<void> | void;
   onUpdateProjectMeta: (data: {
     title: string;
     author: string;
@@ -115,6 +141,14 @@ export function SettingsView({
   onImportJson,
   onExportZip,
   onRestoreZipSnapshot,
+  onSelectBackupFolder,
+  onClearBackupFolder,
+  onPickLinkedDocument,
+  onBindFallbackLinkedDocumentFile,
+  onPreparePullFromLinkedDocument,
+  onApplyPullFromLinkedDocument,
+  onPushToLinkedDocument,
+  onUnlinkProjectDocument,
   onUpdateProjectMeta,
   onDeleteProject,
 }: SettingsViewProps) {
@@ -131,8 +165,67 @@ export function SettingsView({
     manifest: ProjectZipManifest;
     snapshot: ProjectSnapshot;
   } | null>(null);
+  const [pendingLinkedPull, setPendingLinkedPull] =
+    useState<LinkedDocumentPullPreview | null>(null);
+  const [linkedFallbackNote, setLinkedFallbackNote] = useState<string | null>(
+    null
+  );
+  const [pullAfterFallbackPick, setPullAfterFallbackPick] = useState(false);
+
   const hotkeysSectionRef = useRef<HTMLDivElement>(null);
   const zipFileInputRef = useRef<HTMLInputElement>(null);
+  const linkedDocInputRef = useRef<HTMLInputElement>(null);
+
+  const handleChooseLinkedDoc = async () => {
+    setLinkedFallbackNote(null);
+    if (!onPickLinkedDocument) {
+      if (linkedDocInputRef.current) {
+        linkedDocInputRef.current.value = '';
+        linkedDocInputRef.current.click();
+      }
+      return;
+    }
+    const res = await onPickLinkedDocument();
+    if (res.status === 'fallback_input') {
+      setPullAfterFallbackPick(false);
+      setLinkedFallbackNote(
+        'Прямий доступ до файлу обмежений пісочницею браузера — обрано режим разового читання/завантаження файлу.'
+      );
+      if (linkedDocInputRef.current) {
+        linkedDocInputRef.current.value = '';
+        linkedDocInputRef.current.click();
+      }
+    }
+  };
+
+  const handleLinkedDocInputPicked = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !onBindFallbackLinkedDocumentFile) return;
+    const preview = await onBindFallbackLinkedDocumentFile(file);
+    if (preview && pullAfterFallbackPick) {
+      setPendingLinkedPull(preview);
+    }
+    setPullAfterFallbackPick(false);
+  };
+
+  const handlePullFromLinkedDocClick = async () => {
+    if (!onPreparePullFromLinkedDocument) return;
+    const res = await onPreparePullFromLinkedDocument();
+    if (res.status === 'ready') {
+      setPendingLinkedPull(res.preview);
+    } else if (res.status === 'needs_file') {
+      setPullAfterFallbackPick(true);
+      setLinkedFallbackNote(
+        'Оберіть пов’язаний файл (.md / .txt), щоб прочитати актуальний текст для синхронізації.'
+      );
+      if (linkedDocInputRef.current) {
+        linkedDocInputRef.current.value = '';
+        linkedDocInputRef.current.click();
+      }
+    }
+  };
 
   const handleTriggerZipPicker = () => {
     if (zipFileInputRef.current) {
@@ -704,6 +797,51 @@ export function SettingsView({
             </div>
           </div>
 
+          {/* Dedicated Backup Folder Selector (Stage 7D) */}
+          <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <Archive className="w-5 h-5 text-[var(--gold-primary)] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-[var(--text-primary)]">
+                  Папка для бекапів
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
+                  {settings.backupFolderPath || settings.backupFolderName ? (
+                    <>
+                      Обрано:{' '}
+                      <span className="font-code text-[var(--gold-primary)]">
+                        {settings.backupFolderPath || settings.backupFolderName}
+                      </span>
+                    </>
+                  ) : (
+                    'Не обрано — стандартне завантаження браузера'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void onSelectBackupFolder?.()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
+                <span>Обрати папку бекапів</span>
+              </button>
+
+              {(settings.backupFolderName || settings.backupFolderPath) && (
+                <button
+                  type="button"
+                  onClick={() => void onClearBackupFolder?.()}
+                  className="px-3 py-2 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                >
+                  Скинути
+                </button>
+              )}
+            </div>
+          </div>
+
           <input
             ref={zipFileInputRef}
             type="file"
@@ -720,7 +858,11 @@ export function SettingsView({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 disabled:opacity-45 transition-all whitespace-nowrap"
             >
               <Archive className="w-4 h-4" />
-              <span>Завантажити ZIP-бекап</span>
+              <span>
+                {settings.backupFolderName || settings.backupFolderPath
+                  ? 'Зберегти ZIP у папку'
+                  : 'Завантажити ZIP-бекап'}
+              </span>
             </button>
 
             <button
@@ -755,6 +897,138 @@ export function SettingsView({
             </button>
           </div>
         </OrnateCard>
+
+        {/* 2.15. Linked Source Document (Stage 7D) */}
+        {project && (
+          <OrnateCard as="section" contentClassName="p-6 space-y-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
+                <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
+                  Пов&apos;язаний документ рукопису
+                </h2>
+              </div>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-2xl">
+                Прив&apos;яжіть один канонічний файл{' '}
+                <code className="font-code text-[var(--gold-primary)]">
+                  .md
+                </code>{' '}
+                або{' '}
+                <code className="font-code text-[var(--gold-primary)]">
+                  .txt
+                </code>{' '}
+                до книги, щоб підтягувати оновлення розділів із диска або
+                записувати чистий текст рукопису назад у файл (приватні нотатки,
+                Світ і Зв&apos;язки залишаються недоторканими).
+              </p>
+            </div>
+
+            <input
+              ref={linkedDocInputRef}
+              type="file"
+              accept=".md,.markdown,.txt,text/markdown,text/plain"
+              onChange={(e) => void handleLinkedDocInputPicked(e)}
+              className="hidden"
+            />
+
+            <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                {project.linkedDocument ? (
+                  <>
+                    <div className="text-sm font-medium text-[var(--text-primary)] truncate">
+                      Документ:{' '}
+                      <span className="font-code text-[var(--gold-primary)]">
+                        {project.linkedDocument.fileName}
+                      </span>
+                    </div>
+                    {project.linkedDocument.filePath && (
+                      <div className="text-xs font-code text-[var(--text-muted)] truncate">
+                        Шлях: {project.linkedDocument.filePath}
+                      </div>
+                    )}
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      {project.linkedDocument.lastSyncedAt ? (
+                        <>
+                          Остання синхронізація:{' '}
+                          <span className="tabular-nums">
+                            {formatDateShortUk(
+                              project.linkedDocument.lastSyncedAt
+                            )}{' '}
+                            о{' '}
+                            {formatTimeShortUk(
+                              project.linkedDocument.lastSyncedAt
+                            )}
+                          </span>{' '}
+                          (
+                          {project.linkedDocument.lastDirection === 'push'
+                            ? 'запис у файл'
+                            : 'підтягнуто з файлу'}
+                          )
+                        </>
+                      ) : (
+                        'Ще не синхронізовано'
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-[var(--text-muted)]">
+                    До цієї книги ще не прив&apos;язано зовнішній файл рукопису.
+                  </div>
+                )}
+
+                {linkedFallbackNote && (
+                  <p className="text-xs text-[var(--gold-primary)] pt-1">
+                    {linkedFallbackNote}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleChooseLinkedDoc()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
+                  <span>Обрати документ (.md / .txt)</span>
+                </button>
+
+                {project.linkedDocument && (
+                  <button
+                    type="button"
+                    onClick={() => void onUnlinkProjectDocument?.()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--danger-border)] hover:text-[var(--danger-text)] text-xs text-[var(--text-secondary)] transition-colors whitespace-nowrap"
+                  >
+                    <Link2Off className="w-3.5 h-3.5" />
+                    <span>Відв&apos;язати</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {project.linkedDocument && (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handlePullFromLinkedDocClick()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 transition-all whitespace-nowrap"
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                  <span>Підтягнути з файлу</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void onPushToLinkedDocument?.()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                >
+                  <ArrowUpFromLine className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
+                  <span>Записати у файл</span>
+                </button>
+              </div>
+            )}
+          </OrnateCard>
+        )}
 
         {/* 2.25. Book Manuscript Export (Stage 6B) */}
         <BookExportCard
@@ -871,7 +1145,94 @@ export function SettingsView({
             </form>
           </OrnateCard>
         )}
+
+        {/* 4. Tasteful Author Support (Stage 7D) */}
+        <OrnateCard as="section" contentClassName="p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="flex items-center gap-2">
+                <Heart className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
+                <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
+                  Підтримати автора
+                </h2>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Writing Studio PC — повністю офлайн-майстерня без реклами та
+                підписок. Якщо застосунок допомагає вам працювати над книгами,
+                ви можете підтримати розвиток проєкту.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={openMonobankSupportJar}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all whitespace-nowrap self-start sm:self-center shrink-0"
+            >
+              <span>Підтримати (Моно-банка)</span>
+              <ExternalLink className="w-4 h-4" />
+            </button>
+          </div>
+        </OrnateCard>
       </div>
+
+      <ConfirmModal
+        open={Boolean(pendingLinkedPull)}
+        title="Підтягнути розділи з пов’язаного документа?"
+        danger={false}
+        confirmLabel="Підтягнути з файлу"
+        description={
+          pendingLinkedPull ? (
+            <div className="space-y-3">
+              <div className="p-3.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">Файл:</span>
+                  <span className="font-code text-[var(--gold-primary)] truncate">
+                    {pendingLinkedPull.fileName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">
+                    Усього розділів у файлі:
+                  </span>
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                    {pendingLinkedPull.chapters.length}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">
+                    Буде оновлено наявних:
+                  </span>
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                    {pendingLinkedPull.updatedCount}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-muted)]">
+                    Буде додано нових:
+                  </span>
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                    {pendingLinkedPull.createdCount}
+                  </span>
+                </div>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Енциклопедія «Світу», зв&apos;язки між сутностями, журнал змін та
+                приватні нотатки до розділів і фрагментів залишаться повністю
+                недоторканими.
+              </p>
+            </div>
+          ) : (
+            ''
+          )
+        }
+        onConfirm={() => {
+          if (pendingLinkedPull) {
+            void onApplyPullFromLinkedDocument?.(pendingLinkedPull);
+          }
+          setPendingLinkedPull(null);
+        }}
+        onCancel={() => setPendingLinkedPull(null)}
+      />
 
       <ConfirmModal
         open={deleteModalOpen}

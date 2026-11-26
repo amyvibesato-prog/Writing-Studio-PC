@@ -1,5 +1,6 @@
 import React from 'react';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Heart, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { openMonobankSupportJar } from '../constants/support';
 import type {
   ActiveScreen,
   BookProject,
@@ -9,6 +10,7 @@ import {
   ArmillaryGlobeIcon,
   BrainIcon,
   GearIcon,
+  GlobalSearchIcon,
   InterlockingRingsIcon,
   OverviewIcon,
   QuillIcon,
@@ -32,6 +34,8 @@ interface SidebarProps {
   worldRelationsCount?: number;
   aiExportsCount?: number;
   pendingProposalsCount?: number;
+  onOpenGlobalSearch?: () => void;
+  globalSearchHotkeyLabel?: string;
 }
 
 interface NavItem {
@@ -85,6 +89,8 @@ export function Sidebar({
   worldRelationsCount = 0,
   aiExportsCount = 0,
   pendingProposalsCount = 0,
+  onOpenGlobalSearch,
+  globalSearchHotkeyLabel = 'Ctrl + K',
 }: SidebarProps) {
   const isRail = compactRail || collapsed;
 
@@ -101,9 +107,21 @@ export function Sidebar({
               onClick={onToggleCollapse}
               title="Розгорнути бічну панель"
               aria-label="Розгорнути бічну панель"
-              className="mb-2 p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+              className="mb-1 p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          )}
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              onClick={onOpenGlobalSearch}
+              title={`Глобальний пошук по книзі (${globalSearchHotkeyLabel})`}
+              aria-label="Глобальний пошук по книзі"
+              className="w-full flex flex-col items-center justify-center gap-1 py-2 px-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            >
+              <GlobalSearchIcon className="w-5 h-5 text-[var(--gold-primary)]/85" />
+              <span className="truncate max-w-[66px] leading-tight">Пошук</span>
             </button>
           )}
           {PRIMARY_NAV.map((item) => {
@@ -141,7 +159,18 @@ export function Sidebar({
           })}
         </div>
 
-        <div className="pb-3 flex flex-col items-center">
+        <div className="pb-3 flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={openMonobankSupportJar}
+            title="Підтримати автора (Моно-банка)"
+            aria-label="Підтримати автора"
+            className="w-full flex flex-col items-center justify-center gap-1 py-2 px-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+          >
+            <Heart className="w-4 h-4 text-[var(--gold-primary)]/80" />
+            <span className="truncate max-w-[68px] leading-tight">Банка</span>
+          </button>
+
           <button
             type="button"
             onClick={() => onNavigate('settings')}
@@ -216,6 +245,22 @@ export function Sidebar({
 
         {/* Navigation Links */}
         <nav className="px-2.5 py-3 space-y-1">
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              onClick={onOpenGlobalSearch}
+              title={`Глобальний пошук по книзі (${globalSearchHotkeyLabel})`}
+              className="w-full mb-2 flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                <GlobalSearchIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
+                <span className="truncate">Глобальний пошук…</span>
+              </span>
+              <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] font-code text-[10px] text-[var(--text-muted)] shrink-0">
+                {globalSearchHotkeyLabel.replace(/\s+/g, '')}
+              </kbd>
+            </button>
+          )}
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             const active = activeScreen === item.id;
@@ -286,8 +331,18 @@ export function Sidebar({
         </nav>
       </div>
 
-      {/* Bottom compact storage status badge matching PC-Dashboard.jpg */}
-      <div className="p-3.5 border-t border-[var(--gold-divider)]">
+      {/* Bottom compact storage status badge & subtle Author Support link */}
+      <div className="p-3.5 border-t border-[var(--gold-divider)] space-y-2">
+        <button
+          type="button"
+          onClick={openMonobankSupportJar}
+          title="Підтримати розвиток проєкту (Моно-банка)"
+          className="w-full inline-flex items-center justify-center gap-1.5 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--gold-primary)] transition-colors"
+        >
+          <Heart className="w-3.5 h-3.5 text-[var(--gold-primary)] shrink-0" />
+          <span>Підтримати автора</span>
+        </button>
+
         <button
           type="button"
           onClick={() => onNavigate('settings')}

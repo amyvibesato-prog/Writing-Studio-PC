@@ -173,6 +173,41 @@ export function AlertTriangleIcon({ className = 'w-5 h-5' }: IconProps) {
   );
 }
 
+/**
+ * Magnifying glass accented with a delicate 4-point star (✦) on the top-right/inside the lens
+ * to distinguish global book search (🔍✦) from in-chapter search (🔍).
+ */
+export function GlobalSearchIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Magnifying glass lens & handle */}
+      <circle cx="10.5" cy="10.8" r="6.8" />
+      <path d="M15.4 15.7L20.5 20.8" strokeWidth="1.85" />
+      {/* 4-point star (✦) inside/upper-right of lens */}
+      <path
+        d="M18.2 2.2L19.1 4.9L21.8 5.8L19.1 6.7L18.2 9.4L17.3 6.7L14.6 5.8L17.3 4.9L18.2 2.2Z"
+        fill="currentColor"
+        stroke="none"
+      />
+      <path
+        d="M10.5 7.6L11.1 9.8L13.3 10.4L11.1 11L10.5 13.2L9.9 11L7.7 10.4L9.9 9.8L10.5 7.6Z"
+        fill="currentColor"
+        fillOpacity="0.85"
+        stroke="none"
+      />
+    </svg>
+  );
+}
+
 // ============================================================================
 // World Encyclopedia Category Icons (11 Engraved Antique-Gold Line Icons)
 // ============================================================================

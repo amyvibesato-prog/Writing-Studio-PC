@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Columns2,
   Edit3,
   FolderInput,
   Link2,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import {
   CHAPTER_STATUS_LABELS,
+  DEFAULT_STYLE_LINTER_WORDS,
   type ActiveScreen,
   type BookProject,
   type ChapterMeta,
@@ -45,6 +47,7 @@ import '../types/desktopBridge';
 import {
   AtmosphericBannerBg,
   GearIcon,
+  GlobalSearchIcon,
   InterlockingRingsIcon,
   OpenBookIcon,
   OrnamentalDivider,
@@ -68,6 +71,12 @@ import {
   type QuickSymbolAction,
 } from '../components/TypographyMenu';
 import { ManuscriptContextMenu } from '../components/ManuscriptContextMenu';
+import { EntityMentionsCard } from '../components/EntityMentionsCard';
+import {
+  SplitViewPane,
+  type SplitViewMode,
+} from '../components/SplitViewPane';
+import { StyleLinterCard } from '../components/StyleLinterCard';
 import {
   formatHotkeyLabel,
   matchesHotkey,
@@ -154,6 +163,15 @@ interface ManuscriptViewProps {
   ) => void;
   onMoveChapterToPart: (chapterId: string, targetPartId: string) => void;
   onDeleteChapter: (chapterId: string) => void;
+  onOpenGlobalSearch: () => void;
+  pendingSearchJump?: {
+    chapterId: string;
+    startOffset: number;
+    endOffset: number;
+    token: number;
+  } | null;
+  onConsumeSearchJump?: () => void;
+  onLoadAllChaptersContent?: () => Promise<Record<string, string>>;
 }
 
 const FONT_FAMILY_CLASS: Record<EditorSettings['fontFamily'], string> = {
@@ -214,12 +232,28 @@ export function ManuscriptView({
   onMoveChapterOrder,
   onMoveChapterToPart,
   onDeleteChapter,
+  onOpenGlobalSearch,
+  pendingSearchJump,
+  onConsumeSearchJump,
+  onLoadAllChaptersContent,
 }: ManuscriptViewProps) {
   const [collapsedParts, setCollapsedParts] = useState<Record<string, boolean>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [rightPaneOpen, setRightPaneOpen] = useState(true);
   const [typographyMenuOpen, setTypographyMenuOpen] = useState(false);
   const [editorFocused, setEditorFocused] = useState(false);
+
+  // Stage 7E: Split-View Reference Pane state
+  const [splitViewOpen, setSplitViewOpen] = useState(false);
+  const [splitViewMode, setSplitViewMode] = useState<SplitViewMode>('entity');
+  const [splitViewEntityId, setSplitViewEntityId] = useState<string | null>(null);
+  const [splitViewChapterId, setSplitViewChapterId] = useState<string | null>(
+    null
+  );
+  const [splitChaptersContent, setSplitChaptersContent] = useState<
+    Record<string, string>
+  >({});
+  const [loadingSplitChapters, setLoadingSplitChapters] = useState(false);
   const [contextMenuState, setContextMenuState] = useState<{
     x: number;
     y: number;
@@ -229,6 +263,8 @@ export function ManuscriptView({
     misspelledWord?: string;
     dictionarySuggestions?: string[];
   } | null>(null);
+  const [chapterInspectorExpanded, setChapterInspectorExpanded] = useState(true);
+  const [chapterNotesExpanded, setChapterNotesExpanded] = useState(true);
   const [fragmentNotesExpanded, setFragmentNotesExpanded] = useState(true);
   const [chapterRelationsExpanded, setChapterRelationsExpanded] = useState(true);
 
@@ -362,6 +398,70 @@ export function ManuscriptView({
     setDeleteFragmentNoteTarget(null);
   }, [activeChapterId]);
 
+  // Keep Split-View default entity/chapter selection valid
+  useEffect(() => {
+    if (!splitViewOpen) return;
+    if (
+      splitViewMode === 'entity' &&
+      (!splitViewEntityId || !entitiesById.has(splitViewEntityId))
+    ) {
+      setSplitViewEntityId(worldEntities[0]?.id ?? null);
+    }
+    if (
+      splitViewMode === 'chapter' &&
+      (!splitViewChapterId || !chaptersById.has(splitViewChapterId))
+    ) {
+      const alternateChapter =
+        chaptersMeta.find((ch) => ch.id !== activeChapterId) ??
+        chaptersMeta[0] ??
+        null;
+      setSplitViewChapterId(alternateChapter?.id ?? null);
+    }
+  }, [
+    splitViewOpen,
+    splitViewMode,
+    splitViewEntityId,
+    splitViewChapterId,
+    entitiesById,
+    chaptersById,
+    worldEntities,
+    chaptersMeta,
+    activeChapterId,
+  ]);
+
+  // Load all chapters content when Split-View is open in 'chapter' mode
+  useEffect(() => {
+    if (
+      !splitViewOpen ||
+      splitViewMode !== 'chapter' ||
+      !onLoadAllChaptersContent
+    ) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingSplitChapters(true);
+    void onLoadAllChaptersContent()
+      .then((map) => {
+        if (!cancelled) {
+          setSplitChaptersContent(map);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingSplitChapters(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    splitViewOpen,
+    splitViewMode,
+    chaptersMeta,
+    activeChapterId,
+    onLoadAllChaptersContent,
+  ]);
+
   // Optional native desktop (Electron) spellcheck context-menu bridge
   useEffect(() => {
     const bridge = window.writingStudioDesktop;
@@ -480,6 +580,53 @@ export function ManuscriptView({
       });
     }
   };
+
+  // Focus & scroll to match when jumping from Global Search Modal (Stage 7A)
+  useEffect(() => {
+    if (
+      !pendingSearchJump ||
+      pendingSearchJump.chapterId !== activeChapterId
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const textarea = editorRef.current;
+      if (!textarea) return;
+      const safeStart = Math.max(
+        0,
+        Math.min(pendingSearchJump.startOffset, chapterContent.length)
+      );
+      const safeEnd = Math.max(
+        safeStart,
+        Math.min(pendingSearchJump.endOffset, chapterContent.length)
+      );
+      textarea.focus();
+      textarea.setSelectionRange(safeStart, safeEnd);
+
+      const precedingText = chapterContent.slice(0, safeStart);
+      const lineNumber = precedingText.split('\n').length - 1;
+      const approxLinePx = effectiveFontSize * settings.lineHeight;
+      const scrollContainer =
+        editorScrollRef.current ??
+        textarea.closest('[data-editor-scroll="true"]');
+      if (scrollContainer) {
+        scrollContainer.scrollTo({
+          top: Math.max(0, lineNumber * approxLinePx - 140),
+          behavior: 'smooth',
+        });
+      }
+      onConsumeSearchJump?.();
+    }, 35);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeChapterId,
+    chapterContent,
+    effectiveFontSize,
+    onConsumeSearchJump,
+    pendingSearchJump,
+    settings.lineHeight,
+  ]);
 
   // Close slide-over drawer when entering Focus Mode
   useEffect(() => {
@@ -918,31 +1065,45 @@ export function ManuscriptView({
     setSelectionRange(null);
   };
 
-  const focusFragmentAnchor = (note: FragmentNote) => {
-    if (note.status !== 'anchored') return;
+  const selectEditorSpan = (startOffset: number, endOffset: number) => {
     const textarea = editorRef.current;
     if (!textarea) return;
     const clampedStart = Math.max(
       0,
-      Math.min(note.startOffset, chapterContent.length)
+      Math.min(startOffset, chapterContent.length)
     );
     const clampedEnd = Math.max(
       clampedStart,
-      Math.min(note.endOffset, chapterContent.length)
+      Math.min(endOffset, chapterContent.length)
     );
     textarea.focus();
     textarea.setSelectionRange(clampedStart, clampedEnd);
+    const selectedText = chapterContent.slice(clampedStart, clampedEnd);
+    if (selectedText.trim().length > 0) {
+      setSelectionRange({
+        start: clampedStart,
+        end: clampedEnd,
+        text: selectedText,
+      });
+    }
 
     const precedingText = chapterContent.slice(0, clampedStart);
     const lineNumber = precedingText.split('\n').length - 1;
     const approxLinePx = effectiveFontSize * settings.lineHeight;
-    const scrollContainer = textarea.closest('[data-editor-scroll="true"]');
+    const scrollContainer =
+      editorScrollRef.current ??
+      textarea.closest('[data-editor-scroll="true"]');
     if (scrollContainer) {
       scrollContainer.scrollTo({
         top: Math.max(0, lineNumber * approxLinePx - 140),
         behavior: 'smooth',
       });
     }
+  };
+
+  const focusFragmentAnchor = (note: FragmentNote) => {
+    if (note.status !== 'anchored') return;
+    selectEditorSpan(note.startOffset, note.endOffset);
   };
 
   const startCreateFragmentNote = () => {
@@ -1141,6 +1302,33 @@ export function ManuscriptView({
 
             <button
               type="button"
+              onClick={onOpenGlobalSearch}
+              title={`Глобальний пошук по книзі (${formatHotkeyLabel(
+                hotkeys.toggleGlobalSearch
+              )})`}
+              aria-label="Глобальний пошук по книзі"
+              className="p-2 rounded-md text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            >
+              <GlobalSearchIcon className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSplitViewOpen((prev) => !prev)}
+              title="Split-View: два вікна поруч"
+              aria-label="Split-View: два вікна поруч"
+              aria-pressed={splitViewOpen}
+              className={`p-2 rounded-md border transition-colors ${
+                splitViewOpen
+                  ? 'bg-[var(--bg-active)] border-[var(--gold-border-soft)] text-[var(--gold-primary)]'
+                  : 'border-transparent text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <Columns2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => onSetFocusMode(true)}
               title={`Режим фокусу (${formatHotkeyLabel(
                 hotkeys.toggleFocusMode
@@ -1257,6 +1445,13 @@ export function ManuscriptView({
                 worldRelationsCount={worldRelations.length}
                 aiExportsCount={aiExportsCount}
                 pendingProposalsCount={pendingProposalsCount}
+                onOpenGlobalSearch={() => {
+                  setDrawerOpen(false);
+                  onOpenGlobalSearch();
+                }}
+                globalSearchHotkeyLabel={formatHotkeyLabel(
+                  hotkeys.toggleGlobalSearch
+                )}
                 onNavigate={(screen) => {
                   setDrawerOpen(false);
                   onNavigate(screen);
@@ -1551,20 +1746,21 @@ export function ManuscriptView({
           </div>
         )}
 
-        {/* CENTER PANE: Distraction-Free Manuscript Editor */}
-        <main className="flex-1 flex flex-col min-w-0 h-full bg-[var(--bg-canvas)] relative">
-          {/* Floating Writer Typography & Quick Symbols Menu */}
-          <TypographyMenu
-            open={typographyMenuOpen}
-            focusMode={focusMode}
-            hasActiveChapter={Boolean(activeChapter)}
-            hasSelection={Boolean(selectionRange)}
-            settings={settings}
-            hotkeyCombo={hotkeys.toggleTypographyMenu}
-            onInsertSymbol={insertQuickSymbol}
-            onUpdateSettings={onUpdateSettings}
-            onClose={() => setTypographyMenuOpen(false)}
-          />
+        {/* CENTER PANE: Distraction-Free Manuscript Editor (+ optional Split-View Reference Pane) */}
+        <div className="flex-1 flex min-w-0 h-full overflow-hidden">
+          <main className="flex-1 flex flex-col min-w-0 h-full bg-[var(--bg-canvas)] relative">
+            {/* Floating Writer Typography & Quick Symbols Menu */}
+            <TypographyMenu
+              open={typographyMenuOpen}
+              focusMode={focusMode}
+              hasActiveChapter={Boolean(activeChapter)}
+              hasSelection={Boolean(selectionRange)}
+              settings={settings}
+              hotkeyCombo={hotkeys.toggleTypographyMenu}
+              onInsertSymbol={insertQuickSymbol}
+              onUpdateSettings={onUpdateSettings}
+              onClose={() => setTypographyMenuOpen(false)}
+            />
 
           {/* Compact In-Chapter Search Bar */}
           {searchOpen && activeChapter && (
@@ -1789,7 +1985,33 @@ export function ManuscriptView({
               </div>
             </footer>
           )}
-        </main>
+          </main>
+
+          {/* Stage 7E: Read-only Split-View Reference Pane */}
+          {!focusMode && splitViewOpen && (
+            <SplitViewPane
+              mode={splitViewMode}
+              onModeChange={setSplitViewMode}
+              selectedEntityId={splitViewEntityId}
+              onSelectEntityId={setSplitViewEntityId}
+              selectedChapterId={splitViewChapterId}
+              onSelectChapterId={setSplitViewChapterId}
+              worldSchema={worldSchema}
+              worldEntities={worldEntities}
+              worldRelations={worldRelations}
+              structure={structure}
+              chaptersMeta={chaptersMeta}
+              activeChapterId={activeChapterId}
+              activeChapterLiveContent={chapterContent}
+              chaptersContentMap={splitChaptersContent}
+              loadingChapters={loadingSplitChapters}
+              settings={settings}
+              onOpenEntityInWorld={onOpenEntityInWorld}
+              onSwitchEditorToChapter={onSelectChapter}
+              onClose={() => setSplitViewOpen(false)}
+            />
+          )}
+        </div>
 
         {/* RIGHT PANE: Інспектор розділу + Нотатки до розділу */}
         {!focusMode && rightPaneOpen && (
@@ -1797,145 +2019,196 @@ export function ManuscriptView({
             aria-label="Інспектор та нотатки розділу"
             className="w-[296px] shrink-0 h-full overflow-y-auto p-3.5 space-y-3.5 bg-[var(--bg-sidebar)]/55 border-l border-[var(--gold-divider)]"
           >
-            {/* Card 1: Інспектор розділу */}
-            <OrnateCard contentClassName="p-4">
-              <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] mb-3">
-                Інспектор розділу
-              </h2>
+            {/* Card 1: Інспектор розділу (collapsible) */}
+            <OrnateCard contentClassName="p-3.5 flex flex-col">
+              <button
+                type="button"
+                onClick={() => setChapterInspectorExpanded((v) => !v)}
+                aria-expanded={chapterInspectorExpanded}
+                className="w-full h-7 flex items-center justify-between gap-2 text-left group"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <OpenBookIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
+                  <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
+                    Інспектор розділу
+                  </h2>
+                  {activeChapter && (
+                    <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                      ({subheadings.length})
+                    </span>
+                  )}
+                </span>
+                {chapterInspectorExpanded ? (
+                  <ChevronDown className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--gold-primary)] transition-colors shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--gold-primary)] transition-colors shrink-0" />
+                )}
+              </button>
 
-              {activeChapter ? (
-                <div className="space-y-4">
-                  {/* Status selector styled like antique bronze badge in mockup */}
-                  <div>
-                    <label
-                      htmlFor="chapter-status-select"
-                      className="sr-only"
-                    >
-                      Статус розділу
-                    </label>
-                    <CustomSelect
-                      id="chapter-status-select"
-                      value={activeChapter.status}
-                      ariaLabel="Статус розділу"
-                      options={(
-                        Object.entries(CHAPTER_STATUS_LABELS) as [
-                          ChapterStatus,
-                          string,
-                        ][]
-                      ).map(([value, label]) => ({ value, label }))}
-                      onChange={(val) =>
-                        onChapterStatusChange(
-                          activeChapter.id,
-                          val as ChapterStatus
-                        )
-                      }
-                      className="inline-block min-w-[144px]"
-                      triggerClassName="!h-8 !rounded-full !px-3.5 !bg-[var(--bg-active)] !border-[var(--gold-border)] !text-xs font-medium !text-[var(--gold-primary)]"
-                    />
-                  </div>
+              {chapterInspectorExpanded && (
+                <div className="mt-3">
+                  {activeChapter ? (
+                    <div className="space-y-4">
+                      {/* Status selector styled like antique bronze badge in mockup */}
+                      <div>
+                        <label
+                          htmlFor="chapter-status-select"
+                          className="sr-only"
+                        >
+                          Статус розділу
+                        </label>
+                        <CustomSelect
+                          id="chapter-status-select"
+                          value={activeChapter.status}
+                          ariaLabel="Статус розділу"
+                          options={(
+                            Object.entries(CHAPTER_STATUS_LABELS) as [
+                              ChapterStatus,
+                              string,
+                            ][]
+                          ).map(([value, label]) => ({ value, label }))}
+                          onChange={(val) =>
+                            onChapterStatusChange(
+                              activeChapter.id,
+                              val as ChapterStatus
+                            )
+                          }
+                          className="inline-block min-w-[144px]"
+                          triggerClassName="!h-8 !rounded-full !px-3.5 !bg-[var(--bg-active)] !border-[var(--gold-border)] !text-xs font-medium !text-[var(--gold-primary)]"
+                        />
+                      </div>
 
-                  {/* Created / Updated Timestamps */}
-                  <div className="space-y-1 text-xs text-[var(--text-muted)] tabular-nums">
-                    <div>
-                      Створено:{' '}
-                      <span className="text-[var(--text-secondary)]">
-                        {formatDateShortUk(activeChapter.createdAt)}
-                      </span>
-                    </div>
-                    <div>
-                      Змінено:{' '}
-                      <span className="text-[var(--text-secondary)]">
-                        {formatRelativeDateTimeUk(activeChapter.updatedAt)}
-                      </span>
-                    </div>
-                  </div>
+                      {/* Created / Updated Timestamps */}
+                      <div className="space-y-1 text-xs text-[var(--text-muted)] tabular-nums">
+                        <div>
+                          Створено:{' '}
+                          <span className="text-[var(--text-secondary)]">
+                            {formatDateShortUk(activeChapter.createdAt)}
+                          </span>
+                        </div>
+                        <div>
+                          Змінено:{' '}
+                          <span className="text-[var(--text-secondary)]">
+                            {formatRelativeDateTimeUk(activeChapter.updatedAt)}
+                          </span>
+                        </div>
+                      </div>
 
-                  {/* Clickable ### Subheadings Outline */}
-                  <div className="pt-3 border-t border-[var(--gold-divider)]/70">
-                    <div className="text-xs font-medium text-[var(--text-secondary)] mb-2">
-                      Підзаголовки розділу (###)
+                      {/* Clickable ### Subheadings Outline */}
+                      <div className="pt-3 border-t border-[var(--gold-divider)]/70">
+                        <div className="text-xs font-medium text-[var(--text-secondary)] mb-2">
+                          Підзаголовки розділу (###)
+                        </div>
+                        {subheadings.length === 0 ? (
+                          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                            Додайте підзаголовок через{' '}
+                            <code className="font-code text-[var(--gold-primary)]">
+                              ### Назва
+                            </code>{' '}
+                            у тексті для швидкої навігації.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1 max-h-44 overflow-y-auto">
+                            {subheadings.map((item) => (
+                              <li key={item.id}>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    jumpToSubheading(
+                                      item.charOffset,
+                                      item.lineIndex
+                                    )
+                                  }
+                                  className="w-full text-left px-2 py-1.5 rounded text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors truncate"
+                                  title={item.title}
+                                >
+                                  <span className="text-[var(--gold-primary)] mr-1.5">
+                                    ·
+                                  </span>
+                                  {item.title}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
-                    {subheadings.length === 0 ? (
-                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                        Додайте підзаголовок через{' '}
-                        <code className="font-code text-[var(--gold-primary)]">
-                          ### Назва
-                        </code>{' '}
-                        у тексті для швидкої навігації.
-                      </p>
-                    ) : (
-                      <ul className="space-y-1 max-h-44 overflow-y-auto">
-                        {subheadings.map((item) => (
-                          <li key={item.id}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                jumpToSubheading(item.charOffset, item.lineIndex)
-                              }
-                              className="w-full text-left px-2 py-1.5 rounded text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors truncate"
-                              title={item.title}
-                            >
-                              <span className="text-[var(--gold-primary)] mr-1.5">
-                                ·
-                              </span>
-                              {item.title}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Оберіть або створіть розділ, щоб побачити його параметри.
+                    </p>
+                  )}
                 </div>
-              ) : (
-                <p className="text-xs text-[var(--text-muted)]">
-                  Оберіть або створіть розділ, щоб побачити його параметри.
-                </p>
               )}
             </OrnateCard>
 
-            {/* Card 2: Нотатки до розділу */}
-            <OrnateCard contentClassName="p-4 flex flex-col">
-              <h2 className="font-display text-xl font-semibold text-[var(--text-primary)]">
-                Нотатки до розділу
-              </h2>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5 mb-3">
-                Локальні нотатки (не передаються ШІ)
-              </p>
+            {/* Card 2: Нотатки до розділу (collapsible) */}
+            <OrnateCard contentClassName="p-3.5 flex flex-col">
+              <button
+                type="button"
+                onClick={() => setChapterNotesExpanded((v) => !v)}
+                aria-expanded={chapterNotesExpanded}
+                className="w-full h-7 flex items-center justify-between gap-2 text-left group"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <QuillIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
+                  <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
+                    Нотатки до розділу
+                  </h2>
+                  {activeChapter && (
+                    <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                      ({chapterNote.trim().length > 0 ? 1 : 0})
+                    </span>
+                  )}
+                </span>
+                {chapterNotesExpanded ? (
+                  <ChevronDown className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--gold-primary)] transition-colors shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--gold-primary)] transition-colors shrink-0" />
+                )}
+              </button>
 
-              {activeChapter ? (
-                <>
-                  <textarea
-                    value={chapterNote}
-                    onChange={(e) => onChapterNoteChange(e.target.value)}
-                    onBlur={onFlushChapterNote}
-                    rows={10}
-                    placeholder="• Запишіть ідеї, правки або робочі деталі до цього розділу…"
-                    className="w-full p-3 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm font-editorial italic text-[var(--text-secondary)] placeholder:text-[var(--text-muted)]/60 leading-relaxed resize-y min-h-[180px]"
-                  />
-                  <div className="mt-2 text-[11px] text-[var(--text-muted)] tabular-nums text-right">
-                    {noteUpdatedAt
-                      ? `Нотатки збережено ${formatTimeShortUk(noteUpdatedAt)}`
-                      : 'Зберігаються окремо від тексту розділу'}
-                  </div>
-                </>
-              ) : (
-                <p className="text-xs text-[var(--text-muted)]">
-                  Нотатки з’являться після вибору розділу.
-                </p>
+              {chapterNotesExpanded && (
+                <div className="mt-3 flex flex-col">
+                  <p className="text-[11px] text-[var(--text-muted)] mb-2.5">
+                    Локальні нотатки (не передаються ШІ)
+                  </p>
+                  {activeChapter ? (
+                    <>
+                      <textarea
+                        value={chapterNote}
+                        onChange={(e) => onChapterNoteChange(e.target.value)}
+                        onBlur={onFlushChapterNote}
+                        rows={8}
+                        placeholder="• Запишіть ідеї, правки або робочі деталі до цього розділу…"
+                        className="w-full p-3 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm font-editorial italic text-[var(--text-secondary)] placeholder:text-[var(--text-muted)]/60 leading-relaxed resize-y min-h-[150px]"
+                      />
+                      <div className="mt-2 text-[11px] text-[var(--text-muted)] tabular-nums text-right">
+                        {noteUpdatedAt
+                          ? `Нотатки збережено ${formatTimeShortUk(noteUpdatedAt)}`
+                          : 'Зберігаються окремо від тексту розділу'}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Нотатки з’являться після вибору розділу.
+                    </p>
+                  )}
+                </div>
               )}
             </OrnateCard>
 
             {/* Card 2.5: Фрагментні нотатки (detached from pure .md, collapsible) */}
-            <OrnateCard contentClassName="p-4 flex flex-col">
+            <OrnateCard contentClassName="p-3.5 flex flex-col">
               <button
                 type="button"
                 onClick={() => setFragmentNotesExpanded((v) => !v)}
                 aria-expanded={fragmentNotesExpanded}
-                className="w-full flex items-center justify-between gap-2 text-left group"
+                className="w-full h-7 flex items-center justify-between gap-2 text-left group"
               >
                 <span className="flex items-center gap-2 min-w-0">
                   <Bookmark className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
-                  <h2 className="font-display text-lg font-semibold text-[var(--text-primary)] truncate">
+                  <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
                     Фрагментні нотатки
                   </h2>
                   {activeChapter && (
@@ -1950,12 +2223,12 @@ export function ManuscriptView({
                   <ChevronRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--gold-primary)] transition-colors shrink-0" />
                 )}
               </button>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                Локальні нотатки (не передаються ШІ)
-              </p>
 
               {fragmentNotesExpanded && (
                 <div className="mt-3 space-y-2.5">
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Локальні нотатки (не передаються ШІ)
+                  </p>
                   {!activeChapter ? (
                     <p className="text-xs text-[var(--text-muted)]">
                       Фрагментні нотатки з’являться після вибору розділу.
@@ -2197,16 +2470,16 @@ export function ManuscriptView({
             </OrnateCard>
 
             {/* Card 3: Зв'язки розділу (collapsible) */}
-            <OrnateCard contentClassName="p-4 flex flex-col">
+            <OrnateCard contentClassName="p-3.5 flex flex-col">
               <button
                 type="button"
                 onClick={() => setChapterRelationsExpanded((v) => !v)}
                 aria-expanded={chapterRelationsExpanded}
-                className="w-full flex items-center justify-between gap-2 text-left group"
+                className="w-full h-7 flex items-center justify-between gap-2 text-left group"
               >
                 <span className="flex items-center gap-2 min-w-0">
                   <InterlockingRingsIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
-                  <h2 className="font-display text-lg font-semibold text-[var(--text-primary)] truncate">
+                  <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
                     Зв&apos;язки розділу
                   </h2>
                   {activeChapter && (
@@ -2359,6 +2632,34 @@ export function ManuscriptView({
                 </div>
               )}
             </OrnateCard>
+
+            {/* Card 4: Mentioned Entities Detector (Stage 7C) */}
+            <EntityMentionsCard
+              hasActiveChapter={Boolean(activeChapter)}
+              chapterContent={chapterContent}
+              worldEntities={worldEntities}
+              worldSchema={worldSchema}
+              onSelectSpan={selectEditorSpan}
+              onOpenEntity={onOpenEntityInWorld}
+              onOpenInSplitView={(entityId) => {
+                setSplitViewEntityId(entityId);
+                setSplitViewMode('entity');
+                setSplitViewOpen(true);
+              }}
+            />
+
+            {/* Card 5: Local Style Linter (Stage 7B) */}
+            <StyleLinterCard
+              hasActiveChapter={Boolean(activeChapter)}
+              chapterContent={chapterContent}
+              customWords={
+                settings.styleLinterWords ?? DEFAULT_STYLE_LINTER_WORDS
+              }
+              onUpdateCustomWords={(words) =>
+                onUpdateSettings({ styleLinterWords: words })
+              }
+              onSelectSpan={selectEditorSpan}
+            />
           </aside>
         )}
       </div>
