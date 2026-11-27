@@ -39,6 +39,11 @@ import {
   FileSystemAdapter,
   pickLocalDirectory,
 } from '../storage/FileSystemAdapter';
+import {
+  getSavedNativeWorkspacePath,
+  NativeFsAdapter,
+  setSavedNativeWorkspacePath,
+} from '../storage/NativeFsAdapter';
 import { validateProjectSnapshot } from '../storage/backupValidation';
 import {
   countWords,
@@ -733,12 +738,24 @@ export function useStudioStore() {
     [loadProjectData]
   );
 
-  // Initial boot on IndexedDB
+  // Initial boot: Native Electron FS (D:\WritingStudioData) when running as .exe, else IndexedDB
   useEffect(() => {
     const boot = async () => {
       try {
         const idb = new IndexedDBAdapter();
         indexedDbRef.current = idb;
+
+        const bridge = window.writingStudioDesktop;
+        if (bridge?.isDesktopApp && bridge.fs && bridge.getDefaultWorkspacePath) {
+          const workspacePath =
+            getSavedNativeWorkspacePath() ||
+            (await bridge.getDefaultWorkspacePath());
+          setSavedNativeWorkspacePath(workspacePath);
+          const nativeAdapter = new NativeFsAdapter(workspacePath, bridge.fs);
+          await hydrateFromAdapter(nativeAdapter);
+          return;
+        }
+
         await hydrateFromAdapter(idb);
       } catch (err) {
         setInitialized(true);
@@ -746,7 +763,7 @@ export function useStudioStore() {
           'error',
           err instanceof Error
             ? err.message
-            : 'Не вдалося ініціалізувати локальне сховище браузера.'
+            : 'Не вдалося ініціалізувати локальне сховище.'
         );
       }
     };
@@ -781,6 +798,26 @@ export function useStudioStore() {
   // Storage mode switching
   const connectLocalFolder = useCallback(async () => {
     await flushAllPending();
+    const bridge = window.writingStudioDesktop;
+    if (bridge?.isDesktopApp && bridge.fs && bridge.pickWorkspaceFolder) {
+      const picked = await bridge.pickWorkspaceFolder();
+      if (!picked) return;
+      try {
+        setSavedNativeWorkspacePath(picked.path);
+        const nativeAdapter = new NativeFsAdapter(picked.path, bridge.fs);
+        await hydrateFromAdapter(nativeAdapter);
+        pushToast('success', `Підключено локальну папку «${picked.name}».`);
+      } catch (err) {
+        pushToast(
+          'error',
+          err instanceof Error
+            ? `Не вдалося відкрити локальну папку: ${err.message}`
+            : 'Помилка підключення локальної папки.'
+        );
+      }
+      return;
+    }
+
     const res = await pickLocalDirectory();
     if (!res.ok) {
       if (!res.cancelled && res.error) {
