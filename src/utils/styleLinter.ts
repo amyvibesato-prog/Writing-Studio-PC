@@ -127,9 +127,12 @@ function isWordBoundary(text: string, start: number, end: number): boolean {
  * 2. Author custom cliché / filler dictionary matches
  * 3. Overly long sentences (> 35 words)
  */
+import type { InterfaceLanguage } from '../types/models';
+
 export function analyzeChapterStyle(
   text: string,
-  customPhrases: string[]
+  customPhrases: string[],
+  lang: InterfaceLanguage = 'uk'
 ): StyleAnalysisResult {
   if (!text || !text.trim()) {
     return {
@@ -184,14 +187,22 @@ export function analyzeChapterStyle(
         findings.push({
           id: `rep-${token.start}-${token.end}`,
           kind: 'repetition',
-          label: `Повтор «${token.word}»`,
-          detail: `Через ${distanceWords} ${
-            distanceWords === 1
-              ? 'слово'
-              : distanceWords >= 2 && distanceWords <= 4
-              ? 'слова'
-              : 'слів'
-          } після попереднього вживання`,
+          label:
+            lang === 'en'
+              ? `Repetition “${token.word}”`
+              : `Повтор «${token.word}»`,
+          detail:
+            lang === 'en'
+              ? `${distanceWords} ${
+                  distanceWords === 1 ? 'word' : 'words'
+                } after previous occurrence`
+              : `Через ${distanceWords} ${
+                  distanceWords === 1
+                    ? 'слово'
+                    : distanceWords >= 2 && distanceWords <= 4
+                    ? 'слова'
+                    : 'слів'
+                } після попереднього вживання`,
           startOffset: token.start,
           endOffset: token.end,
           snippet: buildFindingSnippet(text, token.start, token.end),
@@ -225,8 +236,12 @@ export function analyzeChapterStyle(
         findings.push({
           id: `cliche-${idx}-${end}`,
           kind: 'cliche',
-          label: `Кліше «${matchedSurface}»`,
-          detail: 'Зі словника автора',
+          label:
+            lang === 'en'
+              ? `Cliché “${matchedSurface}”`
+              : `Кліше «${matchedSurface}»`,
+          detail:
+            lang === 'en' ? 'From author dictionary' : 'Зі словника автора',
           startOffset: idx,
           endOffset: end,
           snippet: buildFindingSnippet(text, idx, end),
@@ -262,8 +277,14 @@ export function analyzeChapterStyle(
       findings.push({
         id: `long-${exactStart}-${exactEnd}`,
         kind: 'long_sentence',
-        label: `Довге речення (${wordCount} слів)`,
-        detail: `Перевищує поріг ${LONG_SENTENCE_THRESHOLD_WORDS} слів`,
+        label:
+          lang === 'en'
+            ? `Long sentence (${wordCount} words)`
+            : `Довге речення (${wordCount} слів)`,
+        detail:
+          lang === 'en'
+            ? `Exceeds ${LONG_SENTENCE_THRESHOLD_WORDS}-word threshold`
+            : `Перевищує поріг ${LONG_SENTENCE_THRESHOLD_WORDS} слів`,
         startOffset: exactStart,
         endOffset: exactEnd,
         snippet: buildFindingSnippet(text, exactStart, exactEnd, 72),

@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CHAPTER_STATUS_LABELS,
   type ChapterMeta,
   type EditorSettings,
   type ManuscriptStructure,
@@ -32,6 +31,7 @@ import { formatNumberUk, pluralizeUk } from '../utils/textMetrics';
 import { CustomSelect, type CustomSelectOption } from './CustomSelect';
 import { OrnamentalDivider, WorldCategoryIcon } from './Icons';
 import { OrnateCard } from './OrnateCard';
+import { getChapterStatusLabel, useI18n } from '../i18n/I18nContext';
 
 export type SplitViewMode = 'entity' | 'chapter';
 
@@ -84,6 +84,8 @@ export function SplitViewPane({
   onSwitchEditorToChapter,
   onClose,
 }: SplitViewPaneProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const scaleFactor = (settings.scale ?? 100) / 100;
   const effectiveFontSize = Math.round(settings.fontSize * scaleFactor * 10) / 10;
 
@@ -106,9 +108,9 @@ export function SplitViewPane({
   const entityOptions = useMemo<CustomSelectOption[]>(() => {
     return worldEntities.map((entity) => ({
       value: entity.id,
-      label: `${getCategoryLabel(entity.categoryCode, worldSchema)} · ${entity.name}`,
+      label: `${getCategoryLabel(entity.categoryCode, worldSchema, lang)} · ${entity.name}`,
     }));
-  }, [worldEntities, worldSchema]);
+  }, [worldEntities, worldSchema, lang]);
 
   const orderedChapters = useMemo(() => {
     const list: Array<{ chapter: ChapterMeta; partTitle: string; indexInPart: number }> = [];
@@ -142,13 +144,18 @@ export function SplitViewPane({
   const chapterOptions = useMemo<CustomSelectOption[]>(() => {
     return orderedChapters.map(({ chapter, partTitle, indexInPart }) => {
       const prefix = partTitle ? `${partTitle} · ` : '';
-      const activeSuffix = chapter.id === activeChapterId ? ' (поточний)' : '';
+      const activeSuffix =
+        chapter.id === activeChapterId
+          ? isEn
+            ? ' (current)'
+            : ' (поточний)'
+          : '';
       return {
         value: chapter.id,
         label: `${prefix}${indexInPart}. ${chapter.title}${activeSuffix}`,
       };
     });
-  }, [orderedChapters, activeChapterId]);
+  }, [orderedChapters, activeChapterId, isEn]);
 
   const selectedEntity = useMemo(() => {
     if (!selectedEntityId) return null;
@@ -176,17 +183,18 @@ export function SplitViewPane({
   // Entity computed metadata
   const entityCategoryLabel = useMemo(() => {
     if (!selectedEntity) return '';
-    return getCategoryLabel(selectedEntity.categoryCode, worldSchema);
-  }, [selectedEntity, worldSchema]);
+    return getCategoryLabel(selectedEntity.categoryCode, worldSchema, lang);
+  }, [selectedEntity, worldSchema, lang]);
 
   const entitySubtypeLabel = useMemo(() => {
     if (!selectedEntity || !selectedEntity.subtypeCode) return '';
     return getSubtypeLabel(
       selectedEntity.subtypeCode,
       worldSchema,
-      selectedEntity.categoryCode
+      selectedEntity.categoryCode,
+      lang
     );
-  }, [selectedEntity, worldSchema]);
+  }, [selectedEntity, worldSchema, lang]);
 
   const entityRaceName = useMemo(() => {
     if (!selectedEntity?.raceId) return null;
@@ -212,7 +220,8 @@ export function SplitViewPane({
         key: def.code,
         label: def.label,
         displayValue: formatFieldValueForDisplay(
-          customFieldsMap[def.code]?.value ?? null
+          customFieldsMap[def.code]?.value ?? null,
+          lang
         ),
         archived: Boolean(def.archived),
       }));
@@ -223,12 +232,12 @@ export function SplitViewPane({
     ).map((item) => ({
       key: item.code,
       label: item.label,
-      displayValue: formatFieldValueForDisplay(item.entry.value),
+      displayValue: formatFieldValueForDisplay(item.entry.value, lang),
       archived: true,
     }));
 
     return [...applicable, ...orphaned];
-  }, [selectedEntity, worldSchema]);
+  }, [selectedEntity, worldSchema, lang]);
 
   const entityRelations = useMemo(() => {
     if (!selectedEntity) return [];
@@ -245,7 +254,7 @@ export function SplitViewPane({
 
   return (
     <section
-      aria-label="Довідкова панель Split-View"
+      aria-label={isEn ? 'Split-View reference pane' : 'Довідкова панель Split-View'}
       className="w-[44%] min-w-[340px] max-w-[620px] shrink-0 h-full flex flex-col bg-[var(--bg-surface)]/80 border-l border-[var(--gold-divider)]"
     >
       {/* Top Split-View Header Bar */}
@@ -254,7 +263,7 @@ export function SplitViewPane({
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gold-primary)]">
             <Columns2 className="w-3.5 h-3.5 shrink-0" />
             <span className="font-display text-sm font-semibold text-[var(--text-primary)] tracking-wide">
-              Довідкове вікно (Split-View)
+              {isEn ? 'Reference Pane (Split-View)' : 'Довідкове вікно (Split-View)'}
             </span>
           </div>
 
@@ -262,7 +271,7 @@ export function SplitViewPane({
             {/* Segmented Mode Toggle: Сутність | Інший розділ */}
             <div
               role="tablist"
-              aria-label="Режим Split-View"
+              aria-label={isEn ? 'Split-View mode' : 'Режим Split-View'}
               className="inline-flex items-center p-0.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)]"
             >
               <button
@@ -276,7 +285,7 @@ export function SplitViewPane({
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Сутність
+                {isEn ? 'Entity' : 'Сутність'}
               </button>
               <button
                 type="button"
@@ -289,15 +298,15 @@ export function SplitViewPane({
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Інший розділ
+                {isEn ? 'Other Chapter' : 'Інший розділ'}
               </button>
             </div>
 
             <button
               type="button"
               onClick={onClose}
-              title="Закрити Split-View"
-              aria-label="Закрити Split-View"
+              title={isEn ? 'Close Split-View' : 'Закрити Split-View'}
+              aria-label={isEn ? 'Close Split-View' : 'Закрити Split-View'}
               className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <X className="w-4 h-4" />
@@ -315,11 +324,19 @@ export function SplitViewPane({
                 options={entityOptions}
                 placeholder={
                   worldEntities.length === 0
-                    ? 'Немає створених сутностей у «Світі»'
+                    ? isEn
+                      ? 'No entities created in World yet'
+                      : 'Немає створених сутностей у «Світі»'
+                    : isEn
+                    ? 'Select an entity to view…'
                     : 'Оберіть сутність для перегляду…'
                 }
                 disabled={worldEntities.length === 0}
-                ariaLabel="Вибір сутності у Split-View"
+                ariaLabel={
+                  isEn
+                    ? 'Select entity in Split-View'
+                    : 'Вибір сутності у Split-View'
+                }
               />
             </div>
           ) : (
@@ -330,11 +347,19 @@ export function SplitViewPane({
                 options={chapterOptions}
                 placeholder={
                   chaptersMeta.length === 0
-                    ? 'У книзі ще немає розділів'
+                    ? isEn
+                      ? 'No chapters in the book yet'
+                      : 'У книзі ще немає розділів'
+                    : isEn
+                    ? 'Select a chapter to read…'
                     : 'Оберіть розділ для читання…'
                 }
                 disabled={chaptersMeta.length === 0}
-                ariaLabel="Вибір розділу у Split-View"
+                ariaLabel={
+                  isEn
+                    ? 'Select chapter in Split-View'
+                    : 'Вибір розділу у Split-View'
+                }
               />
             </div>
           )}
@@ -350,12 +375,20 @@ export function SplitViewPane({
                 <Sparkles className="w-8 h-8 text-[var(--gold-primary)] mx-auto mb-2.5" />
                 <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">
                   {worldEntities.length === 0
-                    ? 'Світ книги ще порожній'
+                    ? isEn
+                      ? 'Book world is empty'
+                      : 'Світ книги ще порожній'
+                    : isEn
+                    ? 'No entity selected'
                     : 'Сутність не вибрано'}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
                   {worldEntities.length === 0
-                    ? 'Створіть персонажів, локації чи артефакти у вкладці «Світ», щоб тримати їхні картки перед очима під час письма.'
+                    ? isEn
+                      ? 'Create characters, locations, or artifacts in the “World” tab to keep their reference cards visible while writing.'
+                      : 'Створіть персонажів, локації чи артефакти у вкладці «Світ», щоб тримати їхні картки перед очима під час письма.'
+                    : isEn
+                    ? 'Choose an entity from the dropdown above or click “In Split-View” inside the “Mentioned Entities” card.'
                     : 'Оберіть сутність у списку вище або натисніть «У Split-View» у картці «Згадані сутності».'}
                 </p>
               </OrnateCard>
@@ -397,12 +430,12 @@ export function SplitViewPane({
                         )}
                         {entityRaceName && (
                           <span className="px-2 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[11px] text-[var(--text-secondary)]">
-                            Раса: {entityRaceName}
+                            {isEn ? 'Race' : 'Раса'}: {entityRaceName}
                           </span>
                         )}
                         {entitySpeciesName && (
                           <span className="px-2 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[11px] text-[var(--text-secondary)]">
-                            Вид: {entitySpeciesName}
+                            {isEn ? 'Species' : 'Вид'}: {entitySpeciesName}
                           </span>
                         )}
                       </div>
@@ -414,7 +447,7 @@ export function SplitViewPane({
                       {selectedEntity.aliases.length > 0 && (
                         <div className="text-xs text-[var(--text-muted)] leading-snug">
                           <span className="font-medium text-[var(--text-secondary)]">
-                            Псевдоніми / назви:{' '}
+                            {isEn ? 'Aliases / Names: ' : 'Псевдоніми / назви: '}
                           </span>
                           <span>{selectedEntity.aliases.join(', ')}</span>
                         </div>
@@ -427,7 +460,7 @@ export function SplitViewPane({
                     onClick={() => onOpenEntityInWorld(selectedEntity.id)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-xs font-medium text-[var(--gold-primary)] hover:text-[var(--gold-bright)] transition-colors shrink-0 whitespace-nowrap"
                   >
-                    <span>Редагувати в Світі</span>
+                    <span>{isEn ? 'Edit in World' : 'Редагувати в Світі'}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -451,7 +484,7 @@ export function SplitViewPane({
                 {selectedEntity.summary.trim() && (
                   <div className="p-2.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)]/80">
                     <div className="text-[10px] uppercase tracking-wider text-[var(--gold-primary)] font-semibold mb-0.5">
-                      Коротке резюме
+                      {isEn ? 'Short Summary' : 'Коротке резюме'}
                     </div>
                     <p className="text-xs text-[var(--text-primary)] leading-relaxed break-words">
                       {selectedEntity.summary}
@@ -463,7 +496,7 @@ export function SplitViewPane({
                 {selectedEntity.description.trim() ? (
                   <div className="space-y-1 pt-1">
                     <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)] font-semibold">
-                      Опис сутності
+                      {isEn ? 'Entity Description' : 'Опис сутності'}
                     </div>
                     <div className="text-sm text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap break-words font-editorial">
                       {selectedEntity.description}
@@ -472,7 +505,9 @@ export function SplitViewPane({
                 ) : (
                   !selectedEntity.summary.trim() && (
                     <p className="text-xs italic text-[var(--text-muted)]">
-                      Детальний опис сутності ще не заповнено.
+                      {isEn
+                        ? 'Detailed entity description is not filled in yet.'
+                        : 'Детальний опис сутності ще не заповнено.'}
                     </p>
                   )
                 )}
@@ -482,7 +517,9 @@ export function SplitViewPane({
               {nonEmptyCustomFields.length > 0 && (
                 <OrnateCard contentClassName="p-4 space-y-2.5">
                   <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                    Характеристики та поля ({nonEmptyCustomFields.length})
+                    {isEn
+                      ? `Attributes & Fields (${nonEmptyCustomFields.length})`
+                      : `Характеристики та поля (${nonEmptyCustomFields.length})`}
                   </h4>
                   <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {nonEmptyCustomFields.map((field) => (
@@ -508,7 +545,9 @@ export function SplitViewPane({
                   <div className="flex items-center gap-1.5">
                     <Link2 className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
                     <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                      Зв&apos;язки сутності ({entityRelations.length})
+                      {isEn
+                        ? `Entity Relations (${entityRelations.length})`
+                        : `Зв'язки сутності (${entityRelations.length})`}
                     </h4>
                   </div>
                   <ul className="space-y-1.5">
@@ -522,7 +561,8 @@ export function SplitViewPane({
                       const relationLabel = getRelationDisplayLabel(
                         rel,
                         worldSchema,
-                        selectedEntity.id
+                        selectedEntity.id,
+                        lang
                       );
 
                       return (
@@ -539,7 +579,11 @@ export function SplitViewPane({
                               <button
                                 type="button"
                                 onClick={() => onSelectEntityId(otherEntity.id)}
-                                title="Відкрити цю сутність у Split-View"
+                                title={
+                                  isEn
+                                    ? 'Open this entity in Split-View'
+                                    : 'Відкрити цю сутність у Split-View'
+                                }
                                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-primary)] hover:text-[var(--gold-primary)] transition-colors truncate"
                               >
                                 <WorldCategoryIcon
@@ -568,12 +612,14 @@ export function SplitViewPane({
               {(entitySourceChapter || entitySourceQuote || entitySourceNote) && (
                 <OrnateCard contentClassName="p-4 space-y-2">
                   <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                    Джерело в рукописі
+                    {isEn ? 'Source in Manuscript' : 'Джерело в рукописі'}
                   </h4>
                   {entitySourceChapter && (
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="text-[var(--text-secondary)] truncate">
-                        Розділ: «{entitySourceChapter.title}»
+                        {isEn
+                          ? `Chapter: “${entitySourceChapter.title}”`
+                          : `Розділ: «${entitySourceChapter.title}»`}
                       </span>
                       <button
                         type="button"
@@ -583,13 +629,13 @@ export function SplitViewPane({
                         }}
                         className="text-[11px] font-medium text-[var(--gold-primary)] hover:text-[var(--gold-bright)] whitespace-nowrap"
                       >
-                        Читати тут →
+                        {isEn ? 'Read here →' : 'Читати тут →'}
                       </button>
                     </div>
                   )}
                   {entitySourceQuote && (
                     <blockquote className="pl-2.5 border-l-2 border-[var(--gold-primary)] text-xs italic text-[var(--text-secondary)] leading-relaxed break-words">
-                      «{entitySourceQuote}»
+                      {isEn ? `“${entitySourceQuote}”` : `«${entitySourceQuote}»`}
                     </blockquote>
                   )}
                   {entitySourceNote && (
@@ -608,10 +654,12 @@ export function SplitViewPane({
               <OrnateCard contentClassName="p-6 text-center max-w-sm">
                 <BookOpen className="w-8 h-8 text-[var(--gold-primary)] mx-auto mb-2.5" />
                 <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">
-                  Розділ не вибрано
+                  {isEn ? 'No chapter selected' : 'Розділ не вибрано'}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
-                  Оберіть будь-який розділ книги у списку вище, щоб звіряти сюжетні деталі та діалоги паралельно з письмом.
+                  {isEn
+                    ? 'Select any chapter of the book from the dropdown above to cross-reference plot details and dialogue while writing.'
+                    : 'Оберіть будь-який розділ книги у списку вище, щоб звіряти сюжетні деталі та діалоги паралельно з письмом.'}
                 </p>
               </OrnateCard>
             </div>
@@ -622,20 +670,24 @@ export function SplitViewPane({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="px-2 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--gold-border-soft)] text-[11px] font-medium text-[var(--gold-primary)]">
-                      {CHAPTER_STATUS_LABELS[selectedChapter.status]}
+                      {getChapterStatusLabel(selectedChapter.status, lang)}
                     </span>
                     <span className="text-xs text-[var(--text-muted)] tabular-nums">
                       {formatNumberUk(selectedChapter.wordCount)}{' '}
-                      {pluralizeUk(
-                        selectedChapter.wordCount,
-                        'слово',
-                        'слова',
-                        'слів'
-                      )}
+                      {isEn
+                        ? selectedChapter.wordCount === 1
+                          ? 'word'
+                          : 'words'
+                        : pluralizeUk(
+                            selectedChapter.wordCount,
+                            'слово',
+                            'слова',
+                            'слів'
+                          )}
                     </span>
                     {selectedChapter.id === activeChapterId && (
                       <span className="px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[10px] text-[var(--text-secondary)]">
-                        Відкритий у редакторі
+                        {isEn ? 'Open in editor' : 'Відкритий у редакторі'}
                       </span>
                     )}
                   </div>
@@ -647,7 +699,7 @@ export function SplitViewPane({
                     onClick={() => onSwitchEditorToChapter(selectedChapter.id)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-xs font-medium text-[var(--gold-primary)] hover:text-[var(--gold-bright)] transition-colors shrink-0 whitespace-nowrap"
                   >
-                    <span>Перейти до розділу</span>
+                    <span>{isEn ? 'Switch to Chapter' : 'Перейти до розділу'}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -664,11 +716,13 @@ export function SplitViewPane({
                 selectedChapter.id !== activeChapterId &&
                 !(selectedChapter.id in chaptersContentMap) ? (
                   <p className="text-xs text-center text-[var(--text-muted)] py-8">
-                    Завантаження тексту розділу…
+                    {isEn ? 'Loading chapter text…' : 'Завантаження тексту розділу…'}
                   </p>
                 ) : selectedChapterContent.trim().length === 0 ? (
                   <p className="text-xs text-center italic text-[var(--text-muted)] py-8">
-                    Цей розділ поки що порожній.
+                    {isEn
+                      ? 'This chapter is currently empty.'
+                      : 'Цей розділ поки що порожній.'}
                   </p>
                 ) : (
                   <div

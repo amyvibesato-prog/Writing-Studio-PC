@@ -3,6 +3,7 @@ import { RotateCcw, Type, X } from 'lucide-react';
 import type { EditorFontFamily, EditorSettings } from '../types/models';
 import { OrnateCard } from './OrnateCard';
 import { formatHotkeyLabel } from '../utils/hotkeyUtils';
+import { useI18n } from '../i18n/I18nContext';
 
 const AUTO_CLOSE_INACTIVITY_MS = 30_000;
 
@@ -25,70 +26,6 @@ interface TypographyMenuProps {
   onClose: () => void;
 }
 
-const FONT_OPTIONS: {
-  id: EditorFontFamily;
-  label: string;
-  title: string;
-  sampleClass: string;
-}[] = [
-  {
-    id: 'serif',
-    label: 'Serif',
-    title: 'Антиква (Serif)',
-    sampleClass: 'font-editorial',
-  },
-  {
-    id: 'sans',
-    label: 'Sans',
-    title: 'Гротеск (Sans)',
-    sampleClass: 'font-ui',
-  },
-  {
-    id: 'mono',
-    label: 'Mono',
-    title: 'Моноширинний (Mono)',
-    sampleClass: 'font-code',
-  },
-];
-
-const QUICK_SYMBOLS: {
-  id: QuickSymbolAction;
-  glyph: string;
-  label: string;
-  title: string;
-}[] = [
-  {
-    id: 'guillemets',
-    glyph: '« »',
-    label: 'Ялинки',
-    title: 'Лапки-ялинки «…» (обгортає виділення або вставляє)',
-  },
-  {
-    id: 'quotes',
-    glyph: '„ “',
-    label: 'Лапки',
-    title: 'Лапки „…“ (обгортає виділення або вставляє)',
-  },
-  {
-    id: 'emdash',
-    glyph: '—',
-    label: 'Тире',
-    title: 'Довге тире (—)',
-  },
-  {
-    id: 'ellipsis',
-    glyph: '…',
-    label: 'Три крапки',
-    title: 'Три крапки (…)',
-  },
-  {
-    id: 'scenebreak',
-    glyph: '* * *',
-    label: 'Сцена',
-    title: 'Роздільник сцени (* * *)',
-  },
-];
-
 export function TypographyMenu({
   open,
   focusMode,
@@ -100,6 +37,8 @@ export function TypographyMenu({
   onUpdateSettings,
   onClose,
 }: TypographyMenuProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const autoCloseTimerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -140,10 +79,82 @@ export function TypographyMenu({
 
   const scale = settings.scale ?? 100;
 
+  const fontOptions: {
+    id: EditorFontFamily;
+    label: string;
+    title: string;
+    sampleClass: string;
+  }[] = [
+    {
+      id: 'serif',
+      label: 'Serif',
+      title: isEn ? 'Editorial Serif' : 'Антиква (Serif)',
+      sampleClass: 'font-editorial',
+    },
+    {
+      id: 'sans',
+      label: 'Sans',
+      title: isEn ? 'Clean Sans' : 'Гротеск (Sans)',
+      sampleClass: 'font-ui',
+    },
+    {
+      id: 'mono',
+      label: 'Mono',
+      title: isEn ? 'Monospace (Mono)' : 'Моноширинний (Mono)',
+      sampleClass: 'font-code',
+    },
+  ];
+
+  const quickSymbols: {
+    id: QuickSymbolAction;
+    glyph: string;
+    label: string;
+    title: string;
+  }[] = [
+    {
+      id: 'guillemets',
+      glyph: '« »',
+      label: isEn ? 'Guillemets' : 'Ялинки',
+      title: isEn
+        ? 'Guillemets «…» (wraps selection or inserts)'
+        : 'Лапки-ялинки «…» (обгортає виділення або вставляє)',
+    },
+    {
+      id: 'quotes',
+      glyph: '„ “',
+      label: isEn ? 'Quotes' : 'Лапки',
+      title: isEn
+        ? 'Quotes „…“ (wraps selection or inserts)'
+        : 'Лапки „…“ (обгортає виділення або вставляє)',
+    },
+    {
+      id: 'emdash',
+      glyph: '—',
+      label: isEn ? 'Em Dash' : 'Тире',
+      title: isEn ? 'Em dash (—)' : 'Довге тире (—)',
+    },
+    {
+      id: 'ellipsis',
+      glyph: '…',
+      label: isEn ? 'Ellipsis' : 'Три крапки',
+      title: isEn ? 'Ellipsis (…)' : 'Три крапки (…)',
+    },
+    {
+      id: 'scenebreak',
+      glyph: '* * *',
+      label: isEn ? 'Scene' : 'Сцена',
+      title: isEn ? 'Scene break (* * *)' : 'Роздільник сцени (* * *)',
+    },
+  ];
+
   return (
     <div
       role="dialog"
-      aria-label="Меню типографіки та швидких символів"
+      aria-label={
+        isEn
+          ? 'Typography and quick symbols menu'
+          : 'Меню типографіки та швидких символів'
+      }
       onPointerDown={handleMenuActivity}
       onClick={handleMenuActivity}
       onInput={handleMenuActivity}
@@ -162,7 +173,7 @@ export function TypographyMenu({
           <div className="flex items-center gap-2 min-w-0">
             <Type className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
             <h2 className="font-display text-lg font-semibold text-[var(--text-primary)] truncate">
-              Типографіка та символи
+              {isEn ? 'Typography & Symbols' : 'Типографіка та символи'}
             </h2>
           </div>
 
@@ -174,8 +185,10 @@ export function TypographyMenu({
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={onClose}
-              title="Закрити (Esc)"
-              aria-label="Закрити меню типографіки"
+              title={isEn ? 'Close (Esc)' : 'Закрити (Esc)'}
+              aria-label={
+                isEn ? 'Close typography menu' : 'Закрити меню типографіки'
+              }
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <X className="w-3.5 h-3.5" />
@@ -187,17 +200,17 @@ export function TypographyMenu({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
-              Швидкі символи
+              {isEn ? 'Quick Symbols' : 'Швидкі символи'}
             </span>
             {hasActiveChapter && hasSelection && (
               <span className="text-[10px] text-[var(--text-muted)]">
-                Виділення збережено
+                {isEn ? 'Selection preserved' : 'Виділення збережено'}
               </span>
             )}
           </div>
 
           <div className="grid grid-cols-5 gap-1.5">
-            {QUICK_SYMBOLS.map((sym) => (
+            {quickSymbols.map((sym) => (
               <button
                 key={sym.id}
                 type="button"
@@ -222,7 +235,9 @@ export function TypographyMenu({
 
           {!hasActiveChapter && (
             <p className="text-[11px] text-[var(--text-muted)]">
-              Відкрийте розділ, щоб вставляти символи в текст.
+              {isEn
+                ? 'Open a chapter to insert symbols into the text.'
+                : 'Відкрийте розділ, щоб вставляти символи в текст.'}
             </p>
           )}
         </div>
@@ -230,18 +245,20 @@ export function TypographyMenu({
         {/* Section B: Live Typography & Scale Controls */}
         <div className="pt-3 border-t border-[var(--gold-divider)]/70 space-y-3">
           <span className="block text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
-            Типографіка та масштаб
+            {isEn ? 'Typography & Scale' : 'Типографіка та масштаб'}
           </span>
 
           {/* Font Family Segmented Selector */}
           <div className="space-y-1.5">
-            <div className="text-xs text-[var(--text-muted)]">Шрифт</div>
+            <div className="text-xs text-[var(--text-muted)]">
+              {isEn ? 'Font Family' : 'Шрифт'}
+            </div>
             <div
               role="group"
-              aria-label="Шрифт редактора"
+              aria-label={isEn ? 'Editor font family' : 'Шрифт редактора'}
               className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)]"
             >
-              {FONT_OPTIONS.map((opt) => {
+              {fontOptions.map((opt) => {
                 const active = settings.fontFamily === opt.id;
                 return (
                   <button
@@ -271,7 +288,7 @@ export function TypographyMenu({
                 htmlFor="typo-font-size"
                 className="text-[var(--text-muted)]"
               >
-                Кегль
+                {isEn ? 'Font Size' : 'Кегль'}
               </label>
               <span className="text-[var(--text-primary)] font-medium tabular-nums">
                 {settings.fontSize} px
@@ -298,7 +315,7 @@ export function TypographyMenu({
                 htmlFor="typo-line-height"
                 className="text-[var(--text-muted)]"
               >
-                Міжрядковий інтервал
+                {isEn ? 'Line Height' : 'Міжрядковий інтервал'}
               </label>
               <span className="text-[var(--text-primary)] font-medium tabular-nums">
                 {settings.lineHeight.toFixed(2)}
@@ -325,7 +342,7 @@ export function TypographyMenu({
                 htmlFor="typo-scale"
                 className="text-[var(--text-muted)]"
               >
-                Масштаб
+                {isEn ? 'Scale' : 'Масштаб'}
               </label>
               <div className="flex items-center gap-1.5">
                 {scale !== 100 && (
@@ -333,7 +350,7 @@ export function TypographyMenu({
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => onUpdateSettings({ scale: 100 })}
-                    title="Скинути масштаб на 100%"
+                    title={isEn ? 'Reset scale to 100%' : 'Скинути масштаб на 100%'}
                     className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-[10px] text-[var(--gold-primary)] transition-colors"
                   >
                     <RotateCcw className="w-2.5 h-2.5" />
@@ -344,7 +361,7 @@ export function TypographyMenu({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onUpdateSettings({ scale: 100 })}
-                  title="Натисніть, щоб скинути до 100%"
+                  title={isEn ? 'Click to reset to 100%' : 'Натисніть, щоб скинути до 100%'}
                   className="text-[var(--text-primary)] font-medium tabular-nums hover:text-[var(--gold-primary)] transition-colors"
                 >
                   {scale}%
@@ -372,7 +389,7 @@ export function TypographyMenu({
                 htmlFor="typo-max-width"
                 className="text-[var(--text-muted)]"
               >
-                Ширина тексту
+                {isEn ? 'Column Width' : 'Ширина тексту'}
               </label>
               <span className="text-[var(--text-primary)] font-medium tabular-nums">
                 {settings.maxWidth} px

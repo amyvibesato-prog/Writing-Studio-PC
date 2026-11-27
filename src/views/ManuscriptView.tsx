@@ -97,6 +97,7 @@ import {
   formatTimeShortUk,
   pluralizeUk,
 } from '../utils/textMetrics';
+import { useI18n, getChapterStatusLabel } from '../i18n/I18nContext';
 
 interface ManuscriptViewProps {
   projects: BookProject[];
@@ -237,6 +238,8 @@ export function ManuscriptView({
   onConsumeSearchJump,
   onLoadAllChaptersContent,
 }: ManuscriptViewProps) {
+  const { lang, t } = useI18n();
+  const isEn = lang === 'en';
   const [collapsedParts, setCollapsedParts] = useState<Record<string, boolean>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [rightPaneOpen, setRightPaneOpen] = useState(true);
@@ -965,7 +968,12 @@ export function ManuscriptView({
     const clean = word.trim();
     if (!clean) return;
     window.writingStudioDesktop?.addWordToDictionary?.(clean);
-    onNotify?.('success', `Слово «${clean}» додано до словника.`);
+    onNotify?.(
+      'success',
+      isEn
+        ? `Word "${clean}" added to dictionary.`
+        : `Слово «${clean}» додано до словника.`
+    );
   };
 
   const copySelectionToClipboard = async (
@@ -1004,9 +1012,17 @@ export function ManuscriptView({
       contextMenuState.text
     );
     if (ok) {
-      onNotify?.('info', 'Скопійовано до буфера обміну.');
+      onNotify?.(
+        'info',
+        isEn ? 'Copied to clipboard.' : 'Скопійовано до буфера обміну.'
+      );
     } else {
-      onNotify?.('warning', 'Не вдалося скопіювати. Скористайтесь Ctrl+C.');
+      onNotify?.(
+        'warning',
+        isEn
+          ? 'Could not copy. Please use Ctrl+C.'
+          : 'Не вдалося скопіювати. Скористайтесь Ctrl+C.'
+      );
     }
   };
 
@@ -1015,7 +1031,12 @@ export function ManuscriptView({
     const { start, end, text } = contextMenuState;
     const ok = await copySelectionToClipboard(start, end, text);
     if (!ok) {
-      onNotify?.('warning', 'Не вдалося скопіювати перед вирізанням. Скористайтесь Ctrl+X.');
+      onNotify?.(
+        'warning',
+        isEn
+          ? 'Could not copy before cutting. Please use Ctrl+X.'
+          : 'Не вдалося скопіювати перед вирізанням. Скористайтесь Ctrl+X.'
+      );
     }
     applyEditorReplacement(start, end, '', start, start);
   };
@@ -1028,12 +1049,18 @@ export function ManuscriptView({
         !navigator.clipboard ||
         typeof navigator.clipboard.readText !== 'function'
       ) {
-        onNotify?.('info', 'Скористайтесь Ctrl+V для вставки');
+        onNotify?.(
+          'info',
+          isEn ? 'Use Ctrl+V to paste' : 'Скористайтесь Ctrl+V для вставки'
+        );
         return;
       }
       const clipText = await navigator.clipboard.readText();
       if (typeof clipText !== 'string') {
-        onNotify?.('info', 'Скористайтесь Ctrl+V для вставки');
+        onNotify?.(
+          'info',
+          isEn ? 'Use Ctrl+V to paste' : 'Скористайтесь Ctrl+V для вставки'
+        );
         return;
       }
       applyEditorReplacement(
@@ -1044,7 +1071,10 @@ export function ManuscriptView({
         start + clipText.length
       );
     } catch {
-      onNotify?.('info', 'Скористайтесь Ctrl+V для вставки');
+      onNotify?.(
+        'info',
+        isEn ? 'Use Ctrl+V to paste' : 'Скористайтесь Ctrl+V для вставки'
+      );
     }
   };
 
@@ -1180,21 +1210,33 @@ export function ManuscriptView({
 
   const saveStatusText =
     saveStatus === 'saving'
-      ? 'Збереження…'
+      ? isEn
+        ? 'Saving…'
+        : 'Збереження…'
       : saveStatus === 'error'
-        ? 'Помилка збереження'
-        : 'Збережено';
+        ? isEn
+          ? 'Save error'
+          : 'Помилка збереження'
+        : isEn
+          ? 'Saved'
+          : 'Збережено';
 
   const footerAutosaveLabel =
     saveStatus === 'saving'
-      ? 'Збереження…'
+      ? isEn
+        ? 'Saving…'
+        : 'Збереження…'
       : saveStatus === 'error'
-        ? 'Помилка збереження'
+        ? isEn
+          ? 'Save error'
+          : 'Помилка збереження'
         : lastSavedAt
-          ? `Автозбережено ${formatTimeShortUk(lastSavedAt)}`
+          ? `${isEn ? 'Autosaved' : 'Автозбережено'} ${formatTimeShortUk(lastSavedAt, lang)}`
           : activeChapter
-            ? `Автозбережено ${formatTimeShortUk(activeChapter.updatedAt)}`
-            : 'Збережено';
+            ? `${isEn ? 'Autosaved' : 'Автозбережено'} ${formatTimeShortUk(activeChapter.updatedAt, lang)}`
+            : isEn
+              ? 'Saved'
+              : 'Збережено';
 
   return (
     <div className="flex-1 flex flex-col h-full min-w-0 bg-[var(--bg-canvas)]">
@@ -1208,10 +1250,12 @@ export function ManuscriptView({
             <button
               type="button"
               onClick={() => setDrawerOpen((v) => !v)}
-              title={`Навігація та структура (${formatHotkeyLabel(
-                hotkeys.toggleDrawer
-              )})`}
-              aria-label="Навігація та структура"
+              title={`${
+                isEn ? 'Navigation & Structure' : 'Навігація та структура'
+              } (${formatHotkeyLabel(hotkeys.toggleDrawer)})`}
+              aria-label={
+                isEn ? 'Navigation & Structure' : 'Навігація та структура'
+              }
               aria-expanded={drawerOpen}
               className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
             >
@@ -1232,7 +1276,13 @@ export function ManuscriptView({
               variant="topbar"
             />
             <div className="hidden md:inline-flex items-center px-3 py-1 rounded-full bg-[var(--bg-surface)]/90 border border-[var(--gold-border-soft)] text-xs text-[var(--text-secondary)] whitespace-nowrap shrink-0">
-              <span>{storageLabel}</span>
+              <span>
+                {storageLabel === 'Локальна папка'
+                  ? t('storage.localFolder')
+                  : storageLabel === 'Сховище браузера'
+                    ? t('storage.browserStorage')
+                    : storageLabel}
+              </span>
               <span className="mx-1.5 text-[var(--gold-primary)]" aria-hidden="true">
                 •
               </span>
@@ -1257,10 +1307,12 @@ export function ManuscriptView({
                 e.preventDefault();
               }}
               onClick={() => setTypographyMenuOpen((prev) => !prev)}
-              title={`Типографіка та символи (${formatHotkeyLabel(
-                hotkeys.toggleTypographyMenu
-              )})`}
-              aria-label="Типографіка та символи"
+              title={`${
+                isEn ? 'Typography & Symbols' : 'Типографіка та символи'
+              } (${formatHotkeyLabel(hotkeys.toggleTypographyMenu)})`}
+              aria-label={
+                isEn ? 'Typography & Symbols' : 'Типографіка та символи'
+              }
               aria-expanded={typographyMenuOpen}
               className={`h-8 min-w-8 px-2 rounded-md border transition-colors inline-flex items-center justify-center font-display text-sm font-semibold leading-none ${
                 typographyMenuOpen
@@ -1287,10 +1339,10 @@ export function ManuscriptView({
                 });
               }}
               disabled={!activeChapter}
-              title={`Пошук у розділі (${formatHotkeyLabel(
-                hotkeys.toggleSearch
-              )})`}
-              aria-label="Пошук у розділі"
+              title={`${
+                isEn ? 'Find in chapter' : 'Пошук у розділі'
+              } (${formatHotkeyLabel(hotkeys.toggleSearch)})`}
+              aria-label={isEn ? 'Find in chapter' : 'Пошук у розділі'}
               className={`p-2 rounded-md transition-colors disabled:opacity-40 ${
                 searchOpen
                   ? 'bg-[var(--bg-active)] text-[var(--gold-primary)]'
@@ -1303,10 +1355,12 @@ export function ManuscriptView({
             <button
               type="button"
               onClick={onOpenGlobalSearch}
-              title={`Глобальний пошук по книзі (${formatHotkeyLabel(
-                hotkeys.toggleGlobalSearch
-              )})`}
-              aria-label="Глобальний пошук по книзі"
+              title={`${
+                isEn ? 'Global Book Search' : 'Глобальний пошук по книзі'
+              } (${formatHotkeyLabel(hotkeys.toggleGlobalSearch)})`}
+              aria-label={
+                isEn ? 'Global Book Search' : 'Глобальний пошук по книзі'
+              }
               className="p-2 rounded-md text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <GlobalSearchIcon className="w-4 h-4" />
@@ -1315,8 +1369,16 @@ export function ManuscriptView({
             <button
               type="button"
               onClick={() => setSplitViewOpen((prev) => !prev)}
-              title="Split-View: два вікна поруч"
-              aria-label="Split-View: два вікна поруч"
+              title={
+                isEn
+                  ? 'Split-View: side-by-side reference pane'
+                  : 'Split-View: два вікна поруч'
+              }
+              aria-label={
+                isEn
+                  ? 'Split-View: side-by-side reference pane'
+                  : 'Split-View: два вікна поруч'
+              }
               aria-pressed={splitViewOpen}
               className={`p-2 rounded-md border transition-colors ${
                 splitViewOpen
@@ -1330,12 +1392,12 @@ export function ManuscriptView({
             <button
               type="button"
               onClick={() => onSetFocusMode(true)}
-              title={`Режим фокусу (${formatHotkeyLabel(
-                hotkeys.toggleFocusMode
-              )})`}
+              title={`${
+                isEn ? 'Focus Mode' : 'Режим фокусу'
+              } (${formatHotkeyLabel(hotkeys.toggleFocusMode)})`}
               className="px-3.5 py-1.5 rounded-md bg-[var(--bg-surface)]/90 border border-[var(--gold-border)] hover:border-[var(--gold-primary)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0"
             >
-              Режим фокусу
+              {isEn ? 'Focus Mode' : 'Режим фокусу'}
             </button>
 
             {/* Dual Moon/Sun Theme Pill matching PC-Editor.jpg */}
@@ -1344,10 +1406,18 @@ export function ManuscriptView({
               onClick={onToggleTheme}
               title={
                 settings.theme === 'dark'
-                  ? 'Увімкнути світлу тему'
-                  : 'Увімкнути темну тему'
+                  ? isEn
+                    ? 'Switch to light theme'
+                    : 'Увімкнути світлу тему'
+                  : isEn
+                    ? 'Switch to dark theme'
+                    : 'Увімкнути темну тему'
               }
-              aria-label="Перемкнути темну або світлу тему"
+              aria-label={
+                isEn
+                  ? 'Toggle dark or light theme'
+                  : 'Перемкнути темну або світлу тему'
+              }
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[var(--bg-surface)]/90 border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] transition-colors shrink-0"
             >
               <Moon
@@ -1371,10 +1441,14 @@ export function ManuscriptView({
               onClick={() => setRightPaneOpen((v) => !v)}
               title={
                 rightPaneOpen
-                  ? 'Сховати інспектор і нотатки'
-                  : 'Показати інспектор і нотатки'
+                  ? isEn
+                    ? 'Hide inspector and notes'
+                    : 'Сховати інспектор і нотатки'
+                  : isEn
+                    ? 'Show inspector and notes'
+                    : 'Показати інспектор і нотатки'
               }
-              aria-label="Перемкнути праву панель"
+              aria-label={isEn ? 'Toggle right panel' : 'Перемкнути праву панель'}
               className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               {rightPaneOpen ? (
@@ -1387,8 +1461,8 @@ export function ManuscriptView({
             <button
               type="button"
               onClick={() => onNavigate('settings')}
-              title="Налаштування"
-              aria-label="Відкрити налаштування"
+              title={isEn ? 'Settings' : 'Налаштування'}
+              aria-label={isEn ? 'Open settings' : 'Відкрити налаштування'}
               className="p-2 rounded-md text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <GearIcon className="w-4 h-4" />
@@ -1408,7 +1482,7 @@ export function ManuscriptView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bg-surface)]/90 border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors shadow-md"
             >
               <Minimize2 className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-              <span>Вийти з фокусу (Esc)</span>
+              <span>{isEn ? 'Exit Focus (Esc)' : 'Вийти з фокусу (Esc)'}</span>
             </button>
           </div>
         )}
@@ -1433,7 +1507,11 @@ export function ManuscriptView({
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="Навігація та структура рукопису"
+              aria-label={
+                isEn
+                  ? 'Navigation & Manuscript Structure'
+                  : 'Навігація та структура рукопису'
+              }
               className={`relative z-10 h-full w-[544px] max-w-[94vw] flex bg-[var(--bg-sidebar)] border-r border-[var(--gold-border)] shadow-2xl transition-transform duration-200 ease-out ${
                 drawerOpen ? 'translate-x-0' : '-translate-x-full'
               }`}
@@ -1481,23 +1559,27 @@ export function ManuscriptView({
               <div className="flex-1 min-w-0 flex flex-col h-full bg-[var(--bg-surface)]">
                 <div className="px-4 pt-3.5 pb-3 flex items-center justify-between gap-2 border-b border-[var(--gold-divider)]">
                   <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] tracking-wide truncate">
-                    Структура рукопису
+                    {isEn ? 'Manuscript Structure' : 'Структура рукопису'}
                   </h2>
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => setNewPartModalOpen(true)}
-                      title="Додати нову частину"
+                      title={isEn ? 'Add new part' : 'Додати нову частину'}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] border border-transparent hover:border-[var(--gold-border-soft)] transition-colors whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Частина</span>
+                      <span>{isEn ? 'Part' : 'Частина'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setDrawerOpen(false)}
-                      title="Згорнути панель (Esc)"
-                      aria-label="Згорнути панель навігації та структури"
+                      title={isEn ? 'Close drawer (Esc)' : 'Згорнути панель (Esc)'}
+                      aria-label={
+                        isEn
+                          ? 'Close navigation & structure drawer'
+                          : 'Згорнути панель навігації та структури'
+                      }
                       className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                     >
                       <PanelLeftClose className="w-4 h-4" />
@@ -1508,7 +1590,9 @@ export function ManuscriptView({
                 <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-2.5">
                   {structure.parts.length === 0 ? (
                     <div className="px-3 py-6 text-center text-xs text-[var(--text-muted)] leading-relaxed">
-                      Структура ще порожня. Створіть перший розділ або скористайтеся імпортом у розділі «Аналіз AI».
+                      {isEn
+                        ? 'Structure is empty. Create your first chapter or import via AI Analysis.'
+                        : 'Структура ще порожня. Створіть перший розділ або скористайтеся імпортом у розділі «Аналіз AI».'}
                     </div>
                   ) : (
                     structure.parts.map((part, partIdx) => {
@@ -1527,8 +1611,12 @@ export function ManuscriptView({
                               }
                               aria-label={
                                 isCollapsed
-                                  ? 'Розгорнути частину'
-                                  : 'Згорнути частину'
+                                  ? isEn
+                                    ? 'Expand part'
+                                    : 'Розгорнути частину'
+                                  : isEn
+                                    ? 'Collapse part'
+                                    : 'Згорнути частину'
                               }
                               className="p-0.5 text-[var(--gold-primary)] shrink-0"
                             >
@@ -1560,8 +1648,16 @@ export function ManuscriptView({
                                   setNewChapterPartId(part.id);
                                   setNewChapterModalOpen(true);
                                 }}
-                                title="Новий розділ у цій частині"
-                                aria-label="Новий розділ у цій частині"
+                                title={
+                                  isEn
+                                    ? 'New chapter in this part'
+                                    : 'Новий розділ у цій частині'
+                                }
+                                aria-label={
+                                  isEn
+                                    ? 'New chapter in this part'
+                                    : 'Новий розділ у цій частині'
+                                }
                                 className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)]"
                               >
                                 <Plus className="w-3 h-3" />
@@ -1570,8 +1666,10 @@ export function ManuscriptView({
                                 type="button"
                                 disabled={partIdx === 0}
                                 onClick={() => onMovePart(part.id, 'up')}
-                                title="Перемістити частину вгору"
-                                aria-label="Перемістити частину вгору"
+                                title={isEn ? 'Move part up' : 'Перемістити частину вгору'}
+                                aria-label={
+                                  isEn ? 'Move part up' : 'Перемістити частину вгору'
+                                }
                                 className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] disabled:opacity-30"
                               >
                                 <ChevronUp className="w-3 h-3" />
@@ -1580,8 +1678,12 @@ export function ManuscriptView({
                                 type="button"
                                 disabled={partIdx === structure.parts.length - 1}
                                 onClick={() => onMovePart(part.id, 'down')}
-                                title="Перемістити частину вниз"
-                                aria-label="Перемістити частину вниз"
+                                title={
+                                  isEn ? 'Move part down' : 'Перемістити частину вниз'
+                                }
+                                aria-label={
+                                  isEn ? 'Move part down' : 'Перемістити частину вниз'
+                                }
                                 className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] disabled:opacity-30"
                               >
                                 <ChevronDown className="w-3 h-3" />
@@ -1589,8 +1691,10 @@ export function ManuscriptView({
                               <button
                                 type="button"
                                 onClick={() => setRenamePartTarget(part)}
-                                title="Перейменувати частину"
-                                aria-label="Перейменувати частину"
+                                title={isEn ? 'Rename part' : 'Перейменувати частину'}
+                                aria-label={
+                                  isEn ? 'Rename part' : 'Перейменувати частину'
+                                }
                                 className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)]"
                               >
                                 <Edit3 className="w-3 h-3" />
@@ -1598,8 +1702,8 @@ export function ManuscriptView({
                               <button
                                 type="button"
                                 onClick={() => setDeletePartTarget(part)}
-                                title="Видалити частину"
-                                aria-label="Видалити частину"
+                                title={isEn ? 'Delete part' : 'Видалити частину'}
+                                aria-label={isEn ? 'Delete part' : 'Видалити частину'}
                                 className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger-text)]"
                               >
                                 <Trash2 className="w-3 h-3" />
@@ -1612,7 +1716,7 @@ export function ManuscriptView({
                             <div className="pl-3 space-y-1">
                               {part.chapterIds.length === 0 ? (
                                 <div className="px-3 py-1.5 text-[11px] text-[var(--text-muted)] italic">
-                                  Немає розділів
+                                  {isEn ? 'No chapters' : 'Немає розділів'}
                                 </div>
                               ) : (
                                 part.chapterIds.map((chapterId, chIdx) => {
@@ -1654,8 +1758,12 @@ export function ManuscriptView({
                                               'up'
                                             )
                                           }
-                                          title="Вгору"
-                                          aria-label="Перемістити розділ вгору"
+                                          title={isEn ? 'Up' : 'Вгору'}
+                                          aria-label={
+                                            isEn
+                                              ? 'Move chapter up'
+                                              : 'Перемістити розділ вгору'
+                                          }
                                           className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] disabled:opacity-30"
                                         >
                                           <ChevronUp className="w-3 h-3" />
@@ -1672,8 +1780,12 @@ export function ManuscriptView({
                                               'down'
                                             )
                                           }
-                                          title="Вниз"
-                                          aria-label="Перемістити розділ вниз"
+                                          title={isEn ? 'Down' : 'Вниз'}
+                                          aria-label={
+                                            isEn
+                                              ? 'Move chapter down'
+                                              : 'Перемістити розділ вниз'
+                                          }
                                           className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] disabled:opacity-30"
                                         >
                                           <ChevronDown className="w-3 h-3" />
@@ -1684,8 +1796,16 @@ export function ManuscriptView({
                                             onClick={() =>
                                               setMoveChapterTarget(chapter)
                                             }
-                                            title="Перемістити в іншу частину"
-                                            aria-label="Перемістити в іншу частину"
+                                            title={
+                                              isEn
+                                                ? 'Move to another part'
+                                                : 'Перемістити в іншу частину'
+                                            }
+                                            aria-label={
+                                              isEn
+                                                ? 'Move to another part'
+                                                : 'Перемістити в іншу частину'
+                                            }
                                             className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)]"
                                           >
                                             <FolderInput className="w-3 h-3" />
@@ -1696,8 +1816,16 @@ export function ManuscriptView({
                                           onClick={() =>
                                             setRenameChapterTarget(chapter)
                                           }
-                                          title="Перейменувати розділ"
-                                          aria-label="Перейменувати розділ"
+                                          title={
+                                            isEn
+                                              ? 'Rename chapter'
+                                              : 'Перейменувати розділ'
+                                          }
+                                          aria-label={
+                                            isEn
+                                              ? 'Rename chapter'
+                                              : 'Перейменувати розділ'
+                                          }
                                           className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)]"
                                         >
                                           <Edit3 className="w-3 h-3" />
@@ -1707,8 +1835,12 @@ export function ManuscriptView({
                                           onClick={() =>
                                             setDeleteChapterTarget(chapter)
                                           }
-                                          title="Видалити розділ"
-                                          aria-label="Видалити розділ"
+                                          title={
+                                            isEn ? 'Delete chapter' : 'Видалити розділ'
+                                          }
+                                          aria-label={
+                                            isEn ? 'Delete chapter' : 'Видалити розділ'
+                                          }
                                           className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--danger-text)]"
                                         >
                                           <Trash2 className="w-3 h-3" />
@@ -1738,7 +1870,7 @@ export function ManuscriptView({
                     }}
                     className="w-full px-3 py-2 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap text-center"
                   >
-                    + Новий розділ
+                    {isEn ? '+ New chapter' : '+ Новий розділ'}
                   </button>
                 </div>
               </div>
@@ -1781,22 +1913,30 @@ export function ManuscriptView({
                       editorRef.current?.focus();
                     }
                   }}
-                  placeholder="Пошук у поточному розділі…"
+                  placeholder={
+                    isEn
+                      ? 'Find in current chapter…'
+                      : 'Пошук у поточному розділі…'
+                  }
                   className="flex-1 min-w-0 px-2.5 py-1 text-sm rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--gold-primary)]"
                 />
                 <span className="text-xs text-[var(--text-muted)] tabular-nums whitespace-nowrap px-1">
                   {searchQuery.trim()
                     ? searchMatches.length > 0
                       ? `${activeMatchIndex + 1} / ${searchMatches.length}`
-                      : '0 збігів'
+                      : isEn
+                        ? '0 matches'
+                        : '0 збігів'
                     : '—'}
                 </span>
                 <button
                   type="button"
                   disabled={searchMatches.length === 0}
                   onClick={() => focusMatch(activeMatchIndex - 1)}
-                  title="Попередній збіг (Shift+Enter)"
-                  aria-label="Попередній збіг"
+                  title={
+                    isEn ? 'Previous match (Shift+Enter)' : 'Попередній збіг (Shift+Enter)'
+                  }
+                  aria-label={isEn ? 'Previous match' : 'Попередній збіг'}
                   className="p-1.5 rounded border border-[var(--gold-border-soft)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-35"
                 >
                   <ChevronUp className="w-3.5 h-3.5" />
@@ -1805,8 +1945,8 @@ export function ManuscriptView({
                   type="button"
                   disabled={searchMatches.length === 0}
                   onClick={() => focusMatch(activeMatchIndex + 1)}
-                  title="Наступний збіг (Enter)"
-                  aria-label="Наступний збіг"
+                  title={isEn ? 'Next match (Enter)' : 'Наступний збіг (Enter)'}
+                  aria-label={isEn ? 'Next match' : 'Наступний збіг'}
                   className="p-1.5 rounded border border-[var(--gold-border-soft)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-35"
                 >
                   <ChevronDown className="w-3.5 h-3.5" />
@@ -1817,7 +1957,7 @@ export function ManuscriptView({
                     setSearchOpen(false);
                     editorRef.current?.focus();
                   }}
-                  aria-label="Закрити пошук"
+                  aria-label={isEn ? 'Close search' : 'Закрити пошук'}
                   className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1852,8 +1992,8 @@ export function ManuscriptView({
                       editorRef.current?.focus();
                     }
                   }}
-                  aria-label="Назва розділу"
-                  placeholder="Назва розділу"
+                  aria-label={isEn ? 'Chapter title' : 'Назва розділу'}
+                  placeholder={isEn ? 'Chapter title' : 'Назва розділу'}
                   className="w-full text-center font-display font-semibold tracking-[0.06em] uppercase text-[var(--text-primary)] bg-transparent border-b border-transparent hover:border-[var(--gold-divider)] focus:border-[var(--gold-primary)] focus:outline-none pb-2 mb-7 transition-colors"
                   style={{ fontSize: `${effectiveHeadingSize}px` }}
                 />
@@ -1872,7 +2012,11 @@ export function ManuscriptView({
                   onMouseUp={syncEditorSelection}
                   onKeyUp={syncEditorSelection}
                   onContextMenu={handleEditorContextMenu}
-                  placeholder="Почніть писати розділ… Для підзаголовків у структурі інспектора використовуйте ### Назва підзаголовка."
+                  placeholder={
+                    isEn
+                      ? 'Start writing your chapter… Use ### Subheading title to create outline items in the inspector.'
+                      : 'Почніть писати розділ… Для підзаголовків у структурі інспектора використовуйте ### Назва підзаголовка.'
+                  }
                   spellCheck
                   className={`w-full resize-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 focus:outline-none overflow-hidden ${FONT_FAMILY_CLASS[settings.fontFamily]}`}
                   style={{
@@ -1889,10 +2033,12 @@ export function ManuscriptView({
                   <OrnateCard contentClassName="p-8 text-center">
                     <OpenBookIcon className="w-11 h-11 text-[var(--gold-primary)] mx-auto mb-3" />
                     <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                      Немає відкритого розділу
+                      {isEn ? 'No Chapter Open' : 'Немає відкритого розділу'}
                     </h2>
                     <p className="text-sm text-[var(--text-muted)] mt-2 mb-6 leading-relaxed">
-                      Створіть перший розділ у рукописі або скористайтеся імпортом у розділі «Аналіз AI».
+                      {isEn
+                        ? 'Create your first chapter in the manuscript or import via AI Analysis.'
+                        : 'Створіть перший розділ у рукописі або скористайтеся імпортом у розділі «Аналіз AI».'}
                     </p>
                     <div className="flex items-center justify-center">
                       <button
@@ -1904,7 +2050,7 @@ export function ManuscriptView({
                         className="inline-flex items-center gap-1.5 px-5 py-2 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all"
                       >
                         <Plus className="w-4 h-4" />
-                        <span>Новий розділ</span>
+                        <span>{isEn ? 'New chapter' : 'Новий розділ'}</span>
                       </button>
                     </div>
                   </OrnateCard>
@@ -1926,31 +2072,46 @@ export function ManuscriptView({
                       className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[var(--bg-active)] border border-[var(--gold-primary)]/80 text-[11px] font-medium text-[var(--gold-bright)] hover:brightness-110 transition-all whitespace-nowrap"
                     >
                       <Bookmark className="w-3 h-3 text-[var(--gold-primary)]" />
-                      <span>+ Нотатка до фрагмента</span>
+                      <span>
+                        {isEn ? '+ Fragment note' : '+ Нотатка до фрагмента'}
+                      </span>
                     </button>
                     <span aria-hidden="true">•</span>
                   </>
                 )}
                 <span>
                   {formatNumberUk(metrics.words)}{' '}
-                  {pluralizeUk(metrics.words, 'слово', 'слова', 'слів')}
+                  {isEn
+                    ? metrics.words === 1
+                      ? 'word'
+                      : 'words'
+                    : pluralizeUk(metrics.words, 'слово', 'слова', 'слів')}
                 </span>
                 <span aria-hidden="true">•</span>
                 <span>
                   {formatNumberUk(metrics.charsWithSpaces)}{' '}
-                  {pluralizeUk(
-                    metrics.charsWithSpaces,
-                    'символ',
-                    'символи',
-                    'символів'
-                  )}{' '}
+                  {isEn
+                    ? metrics.charsWithSpaces === 1
+                      ? 'char'
+                      : 'chars'
+                    : pluralizeUk(
+                        metrics.charsWithSpaces,
+                        'символ',
+                        'символи',
+                        'символів'
+                      )}{' '}
                   <span className="opacity-75">
-                    (без пробілів: {formatNumberUk(metrics.charsWithoutSpaces)})
+                    ({isEn ? 'no spaces' : 'без пробілів'}:{' '}
+                    {formatNumberUk(metrics.charsWithoutSpaces)})
                   </span>
                 </span>
                 <span aria-hidden="true">•</span>
                 <span>
-                  {formatReadingTimeUk(metrics.readingMinutes, metrics.words)}
+                  {formatReadingTimeUk(
+                    metrics.readingMinutes,
+                    metrics.words,
+                    lang
+                  )}
                 </span>
                 <span aria-hidden="true">•</span>
                 <span
@@ -1966,8 +2127,8 @@ export function ManuscriptView({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => scrollEditorTo('top')}
-                  title="На початок розділу"
-                  aria-label="На початок розділу"
+                  title={isEn ? 'Scroll to top of chapter' : 'На початок розділу'}
+                  aria-label={isEn ? 'Scroll to top of chapter' : 'На початок розділу'}
                   className="w-7 h-7 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)]/80 hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--gold-primary)] inline-flex items-center justify-center transition-colors"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
@@ -1976,8 +2137,8 @@ export function ManuscriptView({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => scrollEditorTo('bottom')}
-                  title="В кінець розділу"
-                  aria-label="В кінець розділу"
+                  title={isEn ? 'Scroll to end of chapter' : 'В кінець розділу'}
+                  aria-label={isEn ? 'Scroll to end of chapter' : 'В кінець розділу'}
                   className="w-7 h-7 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)]/80 hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--gold-primary)] inline-flex items-center justify-center transition-colors"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
@@ -2016,7 +2177,9 @@ export function ManuscriptView({
         {/* RIGHT PANE: Інспектор розділу + Нотатки до розділу */}
         {!focusMode && rightPaneOpen && (
           <aside
-            aria-label="Інспектор та нотатки розділу"
+            aria-label={
+              isEn ? 'Chapter Inspector & Notes' : 'Інспектор та нотатки розділу'
+            }
             className="w-[296px] shrink-0 h-full overflow-y-auto p-3.5 space-y-3.5 bg-[var(--bg-sidebar)]/55 border-l border-[var(--gold-divider)]"
           >
             {/* Card 1: Інспектор розділу (collapsible) */}
@@ -2030,7 +2193,7 @@ export function ManuscriptView({
                 <span className="flex items-center gap-2 min-w-0">
                   <OpenBookIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
                   <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
-                    Інспектор розділу
+                    {isEn ? 'Chapter Inspector' : 'Інспектор розділу'}
                   </h2>
                   {activeChapter && (
                     <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
@@ -2055,18 +2218,18 @@ export function ManuscriptView({
                           htmlFor="chapter-status-select"
                           className="sr-only"
                         >
-                          Статус розділу
+                          {isEn ? 'Chapter status' : 'Статус розділу'}
                         </label>
                         <CustomSelect
                           id="chapter-status-select"
                           value={activeChapter.status}
-                          ariaLabel="Статус розділу"
+                          ariaLabel={isEn ? 'Chapter status' : 'Статус розділу'}
                           options={(
-                            Object.entries(CHAPTER_STATUS_LABELS) as [
-                              ChapterStatus,
-                              string,
-                            ][]
-                          ).map(([value, label]) => ({ value, label }))}
+                            Object.keys(CHAPTER_STATUS_LABELS) as ChapterStatus[]
+                          ).map((value) => ({
+                            value,
+                            label: getChapterStatusLabel(value, lang),
+                          }))}
                           onChange={(val) =>
                             onChapterStatusChange(
                               activeChapter.id,
@@ -2081,15 +2244,15 @@ export function ManuscriptView({
                       {/* Created / Updated Timestamps */}
                       <div className="space-y-1 text-xs text-[var(--text-muted)] tabular-nums">
                         <div>
-                          Створено:{' '}
+                          {isEn ? 'Created:' : 'Створено:'}{' '}
                           <span className="text-[var(--text-secondary)]">
-                            {formatDateShortUk(activeChapter.createdAt)}
+                            {formatDateShortUk(activeChapter.createdAt, lang)}
                           </span>
                         </div>
                         <div>
-                          Змінено:{' '}
+                          {isEn ? 'Updated:' : 'Змінено:'}{' '}
                           <span className="text-[var(--text-secondary)]">
-                            {formatRelativeDateTimeUk(activeChapter.updatedAt)}
+                            {formatRelativeDateTimeUk(activeChapter.updatedAt, lang)}
                           </span>
                         </div>
                       </div>
@@ -2097,15 +2260,29 @@ export function ManuscriptView({
                       {/* Clickable ### Subheadings Outline */}
                       <div className="pt-3 border-t border-[var(--gold-divider)]/70">
                         <div className="text-xs font-medium text-[var(--text-secondary)] mb-2">
-                          Підзаголовки розділу (###)
+                          {isEn
+                            ? 'Chapter subheadings (###)'
+                            : 'Підзаголовки розділу (###)'}
                         </div>
                         {subheadings.length === 0 ? (
                           <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                            Додайте підзаголовок через{' '}
-                            <code className="font-code text-[var(--gold-primary)]">
-                              ### Назва
-                            </code>{' '}
-                            у тексті для швидкої навігації.
+                            {isEn ? (
+                              <>
+                                Add a subheading with{' '}
+                                <code className="font-code text-[var(--gold-primary)]">
+                                  ### Title
+                                </code>{' '}
+                                in the text for quick navigation.
+                              </>
+                            ) : (
+                              <>
+                                Додайте підзаголовок через{' '}
+                                <code className="font-code text-[var(--gold-primary)]">
+                                  ### Назва
+                                </code>{' '}
+                                у тексті для швидкої навігації.
+                              </>
+                            )}
                           </p>
                         ) : (
                           <ul className="space-y-1 max-h-44 overflow-y-auto">
@@ -2135,7 +2312,9 @@ export function ManuscriptView({
                     </div>
                   ) : (
                     <p className="text-xs text-[var(--text-muted)]">
-                      Оберіть або створіть розділ, щоб побачити його параметри.
+                      {isEn
+                        ? 'Select or create a chapter to view its properties.'
+                        : 'Оберіть або створіть розділ, щоб побачити його параметри.'}
                     </p>
                   )}
                 </div>
@@ -2153,7 +2332,7 @@ export function ManuscriptView({
                 <span className="flex items-center gap-2 min-w-0">
                   <QuillIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
                   <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
-                    Нотатки до розділу
+                    {isEn ? 'Chapter Notes' : 'Нотатки до розділу'}
                   </h2>
                   {activeChapter && (
                     <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
@@ -2171,7 +2350,9 @@ export function ManuscriptView({
               {chapterNotesExpanded && (
                 <div className="mt-3 flex flex-col">
                   <p className="text-[11px] text-[var(--text-muted)] mb-2.5">
-                    Локальні нотатки (не передаються ШІ)
+                    {isEn
+                      ? 'Local notes (never sent to AI)'
+                      : 'Локальні нотатки (не передаються ШІ)'}
                   </p>
                   {activeChapter ? (
                     <>
@@ -2180,18 +2361,26 @@ export function ManuscriptView({
                         onChange={(e) => onChapterNoteChange(e.target.value)}
                         onBlur={onFlushChapterNote}
                         rows={8}
-                        placeholder="• Запишіть ідеї, правки або робочі деталі до цього розділу…"
+                        placeholder={
+                          isEn
+                            ? '• Jot down ideas, revisions, or working notes for this chapter…'
+                            : '• Запишіть ідеї, правки або робочі деталі до цього розділу…'
+                        }
                         className="w-full p-3 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm font-editorial italic text-[var(--text-secondary)] placeholder:text-[var(--text-muted)]/60 leading-relaxed resize-y min-h-[150px]"
                       />
                       <div className="mt-2 text-[11px] text-[var(--text-muted)] tabular-nums text-right">
                         {noteUpdatedAt
-                          ? `Нотатки збережено ${formatTimeShortUk(noteUpdatedAt)}`
-                          : 'Зберігаються окремо від тексту розділу'}
+                          ? `${isEn ? 'Notes saved' : 'Нотатки збережено'} ${formatTimeShortUk(noteUpdatedAt, lang)}`
+                          : isEn
+                            ? 'Stored separately from chapter prose'
+                            : 'Зберігаються окремо від тексту розділу'}
                       </div>
                     </>
                   ) : (
                     <p className="text-xs text-[var(--text-muted)]">
-                      Нотатки з’являться після вибору розділу.
+                      {isEn
+                        ? 'Notes will appear after selecting a chapter.'
+                        : 'Нотатки з’являться після вибору розділу.'}
                     </p>
                   )}
                 </div>
@@ -2209,7 +2398,7 @@ export function ManuscriptView({
                 <span className="flex items-center gap-2 min-w-0">
                   <Bookmark className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
                   <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
-                    Фрагментні нотатки
+                    {isEn ? 'Fragment Notes' : 'Фрагментні нотатки'}
                   </h2>
                   {activeChapter && (
                     <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
@@ -2227,11 +2416,15 @@ export function ManuscriptView({
               {fragmentNotesExpanded && (
                 <div className="mt-3 space-y-2.5">
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Локальні нотатки (не передаються ШІ)
+                    {isEn
+                      ? 'Local notes (never sent to AI)'
+                      : 'Локальні нотатки (не передаються ШІ)'}
                   </p>
                   {!activeChapter ? (
                     <p className="text-xs text-[var(--text-muted)]">
-                      Фрагментні нотатки з’являться після вибору розділу.
+                      {isEn
+                        ? 'Fragment notes will appear after selecting a chapter.'
+                        : 'Фрагментні нотатки з’являться після вибору розділу.'}
                     </p>
                   ) : (
                     <>
@@ -2248,13 +2441,16 @@ export function ManuscriptView({
                             }`}
                           >
                             <Plus className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                            <span>Нотатка до фрагмента</span>
+                            <span>
+                              {isEn ? 'Fragment note' : 'Нотатка до фрагмента'}
+                            </span>
                           </button>
 
                           {addSelectionHint && (
                             <p className="text-[11px] text-[#94631A] dark:text-[#DDA95F] leading-snug">
-                              Виділіть фрагмент тексту в редакторі розділу, щоб
-                              прив&apos;язати до нього нотатку.
+                              {isEn
+                                ? 'Select a passage in the chapter editor to attach a note to it.'
+                                : "Виділіть фрагмент тексту в редакторі розділу, щоб прив'язати до нього нотатку."}
                             </p>
                           )}
                         </div>
@@ -2276,7 +2472,11 @@ export function ManuscriptView({
                             onChange={(e) =>
                               setNewFragmentNoteText(e.target.value)
                             }
-                            placeholder="Ваш коментар до виділеного фрагмента…"
+                            placeholder={
+                              isEn
+                                ? 'Your note for the selected fragment…'
+                                : 'Ваш коментар до виділеного фрагмента…'
+                            }
                             className="w-full p-2 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 leading-relaxed resize-y"
                           />
                           <div className="flex items-center justify-end gap-1.5">
@@ -2288,7 +2488,7 @@ export function ManuscriptView({
                               }}
                               className="px-2.5 py-1 rounded text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                             >
-                              Скасувати
+                              {isEn ? 'Cancel' : 'Скасувати'}
                             </button>
                             <button
                               type="submit"
@@ -2296,7 +2496,7 @@ export function ManuscriptView({
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-[11px] font-medium disabled:opacity-45 transition-all"
                             >
                               <Check className="w-3 h-3" />
-                              <span>Зберегти</span>
+                              <span>{isEn ? 'Save' : 'Зберегти'}</span>
                             </button>
                           </div>
                         </form>
@@ -2307,7 +2507,9 @@ export function ManuscriptView({
                         <div className="px-2.5 py-1.5 rounded-md bg-[#AD7726]/10 dark:bg-[#D49B4B]/10 border border-[#AD7726]/35 dark:border-[#D49B4B]/35 text-[11px] text-[#94631A] dark:text-[#DDA95F] flex items-center gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                           <span>
-                            Втрачено прив&apos;язку: {orphanedFragmentCount}
+                            {isEn
+                              ? `Lost anchor: ${orphanedFragmentCount}`
+                              : `Втрачено прив'язку: ${orphanedFragmentCount}`}
                           </span>
                         </div>
                       )}
@@ -2315,9 +2517,9 @@ export function ManuscriptView({
                       {/* Notes List */}
                       {chapterFragmentNotes.length === 0 ? (
                         <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                          Виділіть будь-який уривок тексту й натисніть «+ Нотатка
-                          до фрагмента». Текст розділу (.md) при цьому залишається
-                          чистим.
+                          {isEn
+                            ? 'Select any text passage and click "+ Fragment note". Your pure chapter (.md) text stays untouched.'
+                            : 'Виділіть будь-який уривок тексту й натисніть «+ Нотатка до фрагмента». Текст розділу (.md) при цьому залишається чистим.'}
                         </p>
                       ) : (
                         <ul className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
@@ -2340,7 +2542,9 @@ export function ManuscriptView({
                                     <div className="min-w-0 flex-1 space-y-1">
                                       <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#94631A] dark:text-[#DDA95F]">
                                         <AlertTriangle className="w-3 h-3 shrink-0" />
-                                        <span>Втрачена прив&apos;язка</span>
+                                        <span>
+                                          {isEn ? 'Lost anchor' : "Втрачена прив'язка"}
+                                        </span>
                                       </span>
                                       <p className="text-[11px] font-editorial italic text-[var(--text-muted)] line-clamp-2 border-l-2 border-[#AD7726]/55 dark:border-[#D49B4B]/55 pl-2 break-words">
                                         «{note.quote}»
@@ -2350,7 +2554,11 @@ export function ManuscriptView({
                                     <button
                                       type="button"
                                       onClick={() => focusFragmentAnchor(note)}
-                                      title="Перейти до фрагмента в тексті розділу"
+                                      title={
+                                        isEn
+                                          ? 'Jump to fragment in chapter text'
+                                          : 'Перейти до фрагмента в тексті розділу'
+                                      }
                                       className="min-w-0 flex-1 text-left group/quote space-y-1"
                                     >
                                       <span className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] group-hover/quote:text-[var(--gold-primary)] transition-colors">
@@ -2358,7 +2566,11 @@ export function ManuscriptView({
                                           aria-hidden="true"
                                           className="w-1.5 h-1.5 rounded-full bg-[var(--gold-primary)]"
                                         />
-                                        <span>Прив&apos;язано · перейти</span>
+                                        <span>
+                                          {isEn
+                                            ? 'Anchored · jump'
+                                            : "Прив'язано · перейти"}
+                                        </span>
                                       </span>
                                       <p className="text-[11px] font-editorial italic text-[var(--text-secondary)] group-hover/quote:text-[var(--text-primary)] line-clamp-2 border-l-2 border-[var(--gold-primary)]/70 pl-2 break-words transition-colors">
                                         «{note.quote}»
@@ -2373,8 +2585,12 @@ export function ManuscriptView({
                                         setEditingFragmentNoteId(note.id);
                                         setEditingFragmentNoteText(note.noteText);
                                       }}
-                                      title="Редагувати нотатку"
-                                      aria-label="Редагувати фрагментну нотатку"
+                                      title={isEn ? 'Edit note' : 'Редагувати нотатку'}
+                                      aria-label={
+                                        isEn
+                                          ? 'Edit fragment note'
+                                          : 'Редагувати фрагментну нотатку'
+                                      }
                                       className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                                     >
                                       <Edit3 className="w-3 h-3" />
@@ -2384,8 +2600,12 @@ export function ManuscriptView({
                                       onClick={() =>
                                         setDeleteFragmentNoteTarget(note)
                                       }
-                                      title="Видалити нотатку"
-                                      aria-label="Видалити фрагментну нотатку"
+                                      title={isEn ? 'Delete note' : 'Видалити нотатку'}
+                                      aria-label={
+                                        isEn
+                                          ? 'Delete fragment note'
+                                          : 'Видалити фрагментну нотатку'
+                                      }
                                       className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors"
                                     >
                                       <Trash2 className="w-3 h-3" />
@@ -2413,7 +2633,7 @@ export function ManuscriptView({
                                         }}
                                         className="px-2 py-1 rounded text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                                       >
-                                        Скасувати
+                                        {isEn ? 'Cancel' : 'Скасувати'}
                                       </button>
                                       <button
                                         type="button"
@@ -2426,7 +2646,7 @@ export function ManuscriptView({
                                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-[11px] font-medium disabled:opacity-45"
                                       >
                                         <Check className="w-3 h-3" />
-                                        <span>Зберегти</span>
+                                        <span>{isEn ? 'Save' : 'Зберегти'}</span>
                                       </button>
                                     </div>
                                   </div>
@@ -2447,13 +2667,17 @@ export function ManuscriptView({
                                       className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded border border-[#AD7726]/45 dark:border-[#D49B4B]/45 bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] text-[11px] font-medium text-[#94631A] dark:text-[#DDA95F] hover:text-[var(--gold-bright)] transition-colors"
                                     >
                                       <Link2 className="w-3 h-3 shrink-0" />
-                                      <span>Переприв&apos;язати до виділеного</span>
+                                      <span>
+                                        {isEn
+                                          ? 'Re-anchor to selection'
+                                          : "Переприв'язати до виділеного"}
+                                      </span>
                                     </button>
                                     {reanchorHintNoteId === note.id && (
                                       <p className="text-[10px] text-[var(--text-muted)] leading-snug">
-                                        Спочатку виділіть потрібний фрагмент
-                                        тексту в редакторі, а потім натисніть ще
-                                        раз.
+                                        {isEn
+                                          ? 'First select the target passage in the editor, then click again.'
+                                          : 'Спочатку виділіть потрібний фрагмент тексту в редакторі, а потім натисніть ще раз.'}
                                       </p>
                                     )}
                                   </div>
@@ -2480,7 +2704,7 @@ export function ManuscriptView({
                 <span className="flex items-center gap-2 min-w-0">
                   <InterlockingRingsIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
                   <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
-                    Зв&apos;язки розділу
+                    {isEn ? 'Chapter Relationships' : "Зв'язки розділу"}
                   </h2>
                   {activeChapter && (
                     <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
@@ -2499,13 +2723,17 @@ export function ManuscriptView({
                 <div className="mt-3 space-y-2.5">
                   {!activeChapter ? (
                     <p className="text-xs text-[var(--text-muted)]">
-                      Зв&apos;язки з’являться після вибору розділу.
+                      {isEn
+                        ? 'Relationships will appear after selecting a chapter.'
+                        : "Зв'язки з’являться після вибору розділу."}
                     </p>
                   ) : (
                     <>
                       {chapterRelations.length === 0 ? (
                         <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                          У цьому розділі ще немає прив&apos;язаних зв&apos;язків.
+                          {isEn
+                            ? 'No relationships linked to this chapter yet.'
+                            : "У цьому розділі ще немає прив'язаних зв'язків."}
                         </p>
                       ) : (
                         <ul className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
@@ -2518,7 +2746,9 @@ export function ManuscriptView({
                             );
                             const relationLabel = getRelationDisplayLabel(
                               rel,
-                              worldSchema
+                              worldSchema,
+                              undefined,
+                              lang
                             );
                             const viaHistoryOnly =
                               rel.sourceChapterId !== activeChapter.id;
@@ -2537,13 +2767,17 @@ export function ManuscriptView({
                                           onOpenEntityInWorld(sourceEntity.id)
                                         }
                                         className="font-medium text-[var(--text-primary)] hover:text-[var(--gold-primary)] underline-offset-2 hover:underline text-left truncate max-w-[115px]"
-                                        title={`Відкрити «${sourceEntity.name}» у Світі`}
+                                        title={
+                                          isEn
+                                            ? `Open "${sourceEntity.name}" in World`
+                                            : `Відкрити «${sourceEntity.name}» у Світі`
+                                        }
                                       >
                                         {sourceEntity.name}
                                       </button>
                                     ) : (
                                       <span className="text-[var(--text-muted)] italic">
-                                        Невідома сутність
+                                        {isEn ? 'Unknown entity' : 'Невідома сутність'}
                                       </span>
                                     )}
 
@@ -2562,13 +2796,17 @@ export function ManuscriptView({
                                           onOpenEntityInWorld(targetEntity.id)
                                         }
                                         className="font-medium text-[var(--text-primary)] hover:text-[var(--gold-primary)] underline-offset-2 hover:underline text-left truncate max-w-[115px]"
-                                        title={`Відкрити «${targetEntity.name}» у Світі`}
+                                        title={
+                                          isEn
+                                            ? `Open "${targetEntity.name}" in World`
+                                            : `Відкрити «${targetEntity.name}» у Світі`
+                                        }
                                       >
                                         {targetEntity.name}
                                       </button>
                                     ) : (
                                       <span className="text-[var(--text-muted)] italic">
-                                        Невідома сутність
+                                        {isEn ? 'Unknown entity' : 'Невідома сутність'}
                                       </span>
                                     )}
                                   </div>
@@ -2579,8 +2817,12 @@ export function ManuscriptView({
                                       setEditingRelation(rel);
                                       setRelationModalOpen(true);
                                     }}
-                                    title="Редагувати зв'язок"
-                                    aria-label="Редагувати зв'язок"
+                                    title={
+                                      isEn ? 'Edit relationship' : "Редагувати зв'язок"
+                                    }
+                                    aria-label={
+                                      isEn ? 'Edit relationship' : "Редагувати зв'язок"
+                                    }
                                     className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
                                   >
                                     <Edit3 className="w-3 h-3" />
@@ -2593,7 +2835,7 @@ export function ManuscriptView({
                                   </span>
                                   {viaHistoryOnly && (
                                     <span className="text-[10px] text-[var(--text-muted)]">
-                                      з історії змін
+                                      {isEn ? 'from change history' : 'з історії змін'}
                                     </span>
                                   )}
                                 </div>
@@ -2619,13 +2861,17 @@ export function ManuscriptView({
                         }}
                         title={
                           worldEntities.length < 2
-                            ? 'Потрібно щонайменше 2 сутності у Світі'
-                            : "Створити зв'язок для цього розділу"
+                            ? isEn
+                              ? 'At least 2 World entities required'
+                              : 'Потрібно щонайменше 2 сутності у Світі'
+                            : isEn
+                              ? 'Create relationship for this chapter'
+                              : "Створити зв'язок для цього розділу"
                         }
                         className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <Plus className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                        <span>Додати зв&apos;язок</span>
+                        <span>{isEn ? 'Add relationship' : "Додати зв'язок"}</span>
                       </button>
                     </>
                   )}
@@ -2667,10 +2913,14 @@ export function ManuscriptView({
       {/* Modals for Part & Chapter Management */}
       <InputModal
         open={newPartModalOpen}
-        title="Нова частина"
-        label="Назва частини"
-        placeholder={`Частина ${structure.parts.length + 1}`}
-        submitLabel="Створити"
+        title={isEn ? 'New Part' : 'Нова частина'}
+        label={isEn ? 'Part title' : 'Назва частини'}
+        placeholder={
+          isEn
+            ? `Part ${structure.parts.length + 1}`
+            : `Частина ${structure.parts.length + 1}`
+        }
+        submitLabel={isEn ? 'Create' : 'Створити'}
         onSubmit={(title) => {
           onCreatePart(title);
           setNewPartModalOpen(false);
@@ -2680,10 +2930,10 @@ export function ManuscriptView({
 
       <InputModal
         open={Boolean(renamePartTarget)}
-        title="Перейменувати частину"
-        label="Нова назва частини"
+        title={isEn ? 'Rename Part' : 'Перейменувати частину'}
+        label={isEn ? 'New part title' : 'Нова назва частини'}
         initialValue={renamePartTarget?.title ?? ''}
-        submitLabel="Зберегти"
+        submitLabel={isEn ? 'Save' : 'Зберегти'}
         onSubmit={(title) => {
           if (renamePartTarget) onRenamePart(renamePartTarget.id, title);
           setRenamePartTarget(null);
@@ -2693,13 +2943,15 @@ export function ManuscriptView({
 
       <ConfirmModal
         open={Boolean(deletePartTarget)}
-        title="Видалити частину?"
+        title={isEn ? 'Delete Part?' : 'Видалити частину?'}
         description={
           deletePartTarget
-            ? `Ви впевнені, що хочете видалити частину «${deletePartTarget.title}» разом із усіма її розділами (${deletePartTarget.chapterIds.length}) та локальними нотатками? Цю дію неможливо скасувати.`
+            ? isEn
+              ? `Are you sure you want to delete part "${deletePartTarget.title}" along with all its chapters (${deletePartTarget.chapterIds.length}) and local notes? This action cannot be undone.`
+              : `Ви впевнені, що хочете видалити частину «${deletePartTarget.title}» разом із усіма її розділами (${deletePartTarget.chapterIds.length}) та локальними нотатками? Цю дію неможливо скасувати.`
             : ''
         }
-        confirmLabel="Видалити частину"
+        confirmLabel={isEn ? 'Delete Part' : 'Видалити частину'}
         onConfirm={() => {
           if (deletePartTarget) onDeletePart(deletePartTarget.id);
           setDeletePartTarget(null);
@@ -2709,10 +2961,14 @@ export function ManuscriptView({
 
       <InputModal
         open={newChapterModalOpen}
-        title="Новий розділ"
-        label="Назва розділу"
-        placeholder={`Розділ ${chaptersMeta.length + 1}`}
-        submitLabel="Створити"
+        title={isEn ? 'New Chapter' : 'Новий розділ'}
+        label={isEn ? 'Chapter title' : 'Назва розділу'}
+        placeholder={
+          isEn
+            ? `Chapter ${chaptersMeta.length + 1}`
+            : `Розділ ${chaptersMeta.length + 1}`
+        }
+        submitLabel={isEn ? 'Create' : 'Створити'}
         onSubmit={(title) => {
           onCreateChapter(newChapterPartId ?? undefined, title);
           setNewChapterModalOpen(false);
@@ -2727,10 +2983,10 @@ export function ManuscriptView({
 
       <InputModal
         open={Boolean(renameChapterTarget)}
-        title="Перейменувати розділ"
-        label="Нова назва розділу"
+        title={isEn ? 'Rename Chapter' : 'Перейменувати розділ'}
+        label={isEn ? 'New chapter title' : 'Нова назва розділу'}
         initialValue={renameChapterTarget?.title ?? ''}
-        submitLabel="Зберегти"
+        submitLabel={isEn ? 'Save' : 'Зберегти'}
         onSubmit={(title) => {
           if (renameChapterTarget) onRenameChapter(renameChapterTarget.id, title);
           setRenameChapterTarget(null);
@@ -2754,13 +3010,15 @@ export function ManuscriptView({
 
       <ConfirmModal
         open={Boolean(deleteChapterTarget)}
-        title="Видалити розділ?"
+        title={isEn ? 'Delete Chapter?' : 'Видалити розділ?'}
         description={
           deleteChapterTarget
-            ? `Ви впевнені, що хочете видалити розділ «${deleteChapterTarget.title}» та його локальні нотатки? Цю дію неможливо скасувати.`
+            ? isEn
+              ? `Are you sure you want to delete chapter "${deleteChapterTarget.title}" and its local notes? This action cannot be undone.`
+              : `Ви впевнені, що хочете видалити розділ «${deleteChapterTarget.title}» та його локальні нотатки? Цю дію неможливо скасувати.`
             : ''
         }
-        confirmLabel="Видалити розділ"
+        confirmLabel={isEn ? 'Delete Chapter' : 'Видалити розділ'}
         onConfirm={() => {
           if (deleteChapterTarget) onDeleteChapter(deleteChapterTarget.id);
           setDeleteChapterTarget(null);
@@ -2792,17 +3050,23 @@ export function ManuscriptView({
 
       <ConfirmModal
         open={Boolean(deleteFragmentNoteTarget)}
-        title="Видалити фрагментну нотатку?"
+        title={isEn ? 'Delete Fragment Note?' : 'Видалити фрагментну нотатку?'}
         description={
           deleteFragmentNoteTarget
-            ? `Ви впевнені, що хочете видалити локальну нотатку до фрагмента «${
-                deleteFragmentNoteTarget.quote.length > 72
-                  ? `${deleteFragmentNoteTarget.quote.slice(0, 72)}…`
-                  : deleteFragmentNoteTarget.quote
-              }»? Текст розділу залишиться без змін.`
+            ? isEn
+              ? `Are you sure you want to delete the local note for fragment "${
+                  deleteFragmentNoteTarget.quote.length > 72
+                    ? `${deleteFragmentNoteTarget.quote.slice(0, 72)}…`
+                    : deleteFragmentNoteTarget.quote
+                }"? The chapter prose will remain unchanged.`
+              : `Ви впевнені, що хочете видалити локальну нотатку до фрагмента «${
+                  deleteFragmentNoteTarget.quote.length > 72
+                    ? `${deleteFragmentNoteTarget.quote.slice(0, 72)}…`
+                    : deleteFragmentNoteTarget.quote
+                }»? Текст розділу залишиться без змін.`
             : ''
         }
-        confirmLabel="Видалити нотатку"
+        confirmLabel={isEn ? 'Delete Note' : 'Видалити нотатку'}
         danger
         onConfirm={() => {
           if (deleteFragmentNoteTarget) {
@@ -2880,7 +3144,9 @@ export function ManuscriptView({
           if (!contextMenuState.text.trim()) {
             onNotify?.(
               'warning',
-              'Виділіть непорожній фрагмент тексту для нотатки.'
+              isEn
+                ? 'Select a non-empty text passage to create a fragment note.'
+                : 'Виділіть непорожній фрагмент тексту для нотатки.'
             );
             return;
           }

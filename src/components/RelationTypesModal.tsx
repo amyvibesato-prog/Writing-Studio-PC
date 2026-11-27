@@ -11,12 +11,17 @@ import {
   X,
 } from 'lucide-react';
 import {
-  RELATION_DIRECTION_LABELS,
   type RelationDirection,
   type RelationTypeDef,
   type WorldRelation,
   type WorldSchema,
 } from '../types/models';
+import {
+  getLocalizedCategoryDefLabel,
+  getLocalizedRelationTypeDefLabel,
+  getLocalizedRelationTypeReverseLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 import { CustomSelect, type CustomSelectOption } from './CustomSelect';
 import { InterlockingRingsIcon } from './Icons';
 import { OrnateCard } from './OrnateCard';
@@ -38,11 +43,6 @@ interface RelationTypesModalProps {
   ) => void;
 }
 
-const DIRECTION_OPTIONS: CustomSelectOption[] = [
-  { value: 'directed', label: RELATION_DIRECTION_LABELS.directed },
-  { value: 'bidirectional', label: RELATION_DIRECTION_LABELS.bidirectional },
-];
-
 export function RelationTypesModal({
   open,
   schema,
@@ -50,6 +50,22 @@ export function RelationTypesModal({
   onClose,
   onUpdateSchema,
 }: RelationTypesModalProps) {
+  const { lang, isEn } = useI18n();
+
+  const directionOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      {
+        value: 'directed',
+        label: isEn ? 'Directed (A → B)' : 'Спрямований (А → Б)',
+      },
+      {
+        value: 'bidirectional',
+        label: isEn ? 'Bidirectional (A ↔ B)' : 'Двосторонній (А ↔ Б)',
+      },
+    ],
+    [isEn]
+  );
+
   const [formOpen, setFormOpen] = useState(false);
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [labelDraft, setLabelDraft] = useState('');
@@ -141,7 +157,11 @@ export function RelationTypesModal({
     e.preventDefault();
     const label = labelDraft.trim();
     if (!label) {
-      setFormError('Введіть назву типу зв’язку.');
+      setFormError(
+        isEn
+          ? 'Enter a relationship type name.'
+          : 'Введіть назву типу зв’язку.'
+      );
       return;
     }
 
@@ -167,7 +187,9 @@ export function RelationTypesModal({
               : rt
           ),
         }),
-        `Оновлено тип зв'язку «${label}»`
+        isEn
+          ? `Updated relationship type "${label}"`
+          : `Оновлено тип зв'язку «${label}»`
       );
     } else {
       const existingCodes = new Set(schema.relationTypes.map((rt) => rt.code));
@@ -187,7 +209,9 @@ export function RelationTypesModal({
           ...prev,
           relationTypes: [...prev.relationTypes, newType],
         }),
-        `Додано тип зв'язку «${label}»`
+        isEn
+          ? `Added relationship type "${label}"`
+          : `Додано тип зв'язку «${label}»`
       );
     }
 
@@ -209,14 +233,20 @@ export function RelationTypesModal({
         ),
       }),
       nextArchived
-        ? `Архівовано тип зв'язку «${rt.label}»`
-        : `Відновлено тип зв'язку «${rt.label}»`
+        ? isEn
+          ? `Archived relationship type "${rt.label}"`
+          : `Архівовано тип зв'язку «${rt.label}»`
+        : isEn
+          ? `Restored relationship type "${rt.label}"`
+          : `Відновлено тип зв'язку «${rt.label}»`
     );
   };
 
   const formatCategoryRestriction = (codes: string[]) => {
-    if (codes.length === 0) return 'Будь-яка категорія';
-    return codes.map((c) => getCategoryLabel(c, schema)).join(', ');
+    if (codes.length === 0) {
+      return isEn ? 'Any category' : 'Будь-яка категорія';
+    }
+    return codes.map((c) => getCategoryLabel(c, schema, lang)).join(', ');
   };
 
   return (
@@ -229,7 +259,9 @@ export function RelationTypesModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Типи зв'язків світу"
+        aria-label={
+          isEn ? 'World Relationship Types' : "Типи зв'язків світу"
+        }
         className="w-full max-w-3xl max-h-[88vh] flex flex-col"
       >
         <OrnateCard
@@ -244,10 +276,12 @@ export function RelationTypesModal({
               </span>
               <div className="min-w-0">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)] leading-tight truncate">
-                  Типи зв&apos;язків
+                  {isEn ? 'Relationship Types' : "Типи зв'язків"}
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Системні й власні типи з обмеженнями категорій для вихідної та цільової сутностей
+                  {isEn
+                    ? 'System and custom relationship types with category constraints for source and target entities'
+                    : 'Системні й власні типи з обмеженнями категорій для вихідної та цільової сутностей'}
                 </p>
               </div>
             </div>
@@ -260,13 +294,15 @@ export function RelationTypesModal({
                   className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 transition-all whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Новий тип зв&apos;язку</span>
+                  <span>
+                    {isEn ? 'New Relationship Type' : "Новий тип зв'язку"}
+                  </span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Закрити"
+                aria-label={isEn ? 'Close' : 'Закрити'}
                 className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
               >
                 <X className="w-4 h-4" />
@@ -285,8 +321,12 @@ export function RelationTypesModal({
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-display text-xl font-semibold text-[var(--text-primary)]">
                     {editingCode
-                      ? "Редагувати власний тип зв'язку"
-                      : "Новий тип зв'язку"}
+                      ? isEn
+                        ? 'Edit Custom Relationship Type'
+                        : "Редагувати власний тип зв'язку"
+                      : isEn
+                        ? 'New Relationship Type'
+                        : "Новий тип зв'язку"}
                   </h3>
                   <button
                     type="button"
@@ -296,7 +336,7 @@ export function RelationTypesModal({
                       setFormError('');
                     }}
                     className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    aria-label="Скасувати форму"
+                    aria-label={isEn ? 'Cancel form' : 'Скасувати форму'}
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -308,7 +348,7 @@ export function RelationTypesModal({
                       htmlFor="rel-type-label"
                       className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                     >
-                      Назва зв&apos;язку *
+                      {isEn ? 'Relationship Name *' : "Назва зв'язку *"}
                     </label>
                     <input
                       id="rel-type-label"
@@ -318,7 +358,11 @@ export function RelationTypesModal({
                         setLabelDraft(e.target.value);
                         if (formError) setFormError('');
                       }}
-                      placeholder="Напр.: Заклятий боржник"
+                      placeholder={
+                        isEn
+                          ? 'e.g. Sworn Debtor'
+                          : 'Напр.: Заклятий боржник'
+                      }
                       className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)]"
                     />
                   </div>
@@ -328,13 +372,17 @@ export function RelationTypesModal({
                       htmlFor="rel-type-direction"
                       className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                     >
-                      Напрямок
+                      {isEn ? 'Direction' : 'Напрямок'}
                     </label>
                     <CustomSelect
                       id="rel-type-direction"
                       value={directionDraft}
-                      options={DIRECTION_OPTIONS}
-                      ariaLabel="Напрямок типу зв'язку"
+                      options={directionOptions}
+                      ariaLabel={
+                        isEn
+                          ? 'Relationship type direction'
+                          : "Напрямок типу зв'язку"
+                      }
                       onChange={(val) =>
                         setDirectionDraft(val as RelationDirection)
                       }
@@ -348,14 +396,18 @@ export function RelationTypesModal({
                       htmlFor="rel-type-reverse-label"
                       className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                     >
-                      Зворотна назва (коли переглядається з цільової сутності, необов&apos;язково)
+                      {isEn
+                        ? 'Reverse Label (when viewed from target entity, optional)'
+                        : "Зворотна назва (коли переглядається з цільової сутності, необов'язково)"}
                     </label>
                     <input
                       id="rel-type-reverse-label"
                       type="text"
                       value={reverseLabelDraft}
                       onChange={(e) => setReverseLabelDraft(e.target.value)}
-                      placeholder="Напр.: Кредитор для"
+                      placeholder={
+                        isEn ? 'e.g. Creditor to' : 'Напр.: Кредитор для'
+                      }
                       className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)]"
                     />
                   </div>
@@ -365,7 +417,9 @@ export function RelationTypesModal({
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                      Дозволені вихідні категорії (якщо не обрано — будь-яка)
+                      {isEn
+                        ? 'Allowed Source Categories (if none selected — any)'
+                        : 'Дозволені вихідні категорії (якщо не обрано — будь-яка)'}
                     </span>
                     {allowedSources.length > 0 && (
                       <button
@@ -373,7 +427,7 @@ export function RelationTypesModal({
                         onClick={() => setAllowedSources([])}
                         className="text-[11px] text-[var(--gold-primary)] hover:underline"
                       >
-                        Усі категорії
+                        {isEn ? 'All categories' : 'Усі категорії'}
                       </button>
                     )}
                   </div>
@@ -401,7 +455,7 @@ export function RelationTypesModal({
                           {active && (
                             <Check className="w-3 h-3 text-[var(--gold-primary)]" />
                           )}
-                          <span>{cat.label}</span>
+                          <span>{getLocalizedCategoryDefLabel(cat, lang)}</span>
                         </button>
                       );
                     })}
@@ -412,7 +466,9 @@ export function RelationTypesModal({
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                      Дозволені цільові категорії (якщо не обрано — будь-яка)
+                      {isEn
+                        ? 'Allowed Target Categories (if none selected — any)'
+                        : 'Дозволені цільові категорії (якщо не обрано — будь-яка)'}
                     </span>
                     {allowedTargets.length > 0 && (
                       <button
@@ -420,7 +476,7 @@ export function RelationTypesModal({
                         onClick={() => setAllowedTargets([])}
                         className="text-[11px] text-[var(--gold-primary)] hover:underline"
                       >
-                        Усі категорії
+                        {isEn ? 'All categories' : 'Усі категорії'}
                       </button>
                     )}
                   </div>
@@ -448,7 +504,7 @@ export function RelationTypesModal({
                           {active && (
                             <Check className="w-3 h-3 text-[var(--gold-primary)]" />
                           )}
-                          <span>{cat.label}</span>
+                          <span>{getLocalizedCategoryDefLabel(cat, lang)}</span>
                         </button>
                       );
                     })}
@@ -471,13 +527,19 @@ export function RelationTypesModal({
                     }}
                     className="px-3.5 py-2 rounded-lg border border-[var(--gold-border-soft)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                   >
-                    Скасувати
+                    {isEn ? 'Cancel' : 'Скасувати'}
                   </button>
                   <button
                     type="submit"
                     className="px-4 py-2 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 transition-all"
                   >
-                    {editingCode ? 'Зберегти зміни' : 'Створити тип'}
+                    {editingCode
+                      ? isEn
+                        ? 'Save Changes'
+                        : 'Зберегти зміни'
+                      : isEn
+                        ? 'Create Type'
+                        : 'Створити тип'}
                   </button>
                 </div>
               </form>
@@ -487,13 +549,17 @@ export function RelationTypesModal({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">
-                  Власні типи зв&apos;язків ({customTypes.length})
+                  {isEn
+                    ? `Custom Relationship Types (${customTypes.length})`
+                    : `Власні типи зв'язків (${customTypes.length})`}
                 </h3>
               </div>
 
               {customTypes.length === 0 ? (
                 <div className="px-4 py-4 rounded-lg bg-[var(--bg-inset)]/60 border border-[var(--gold-border-soft)] text-xs text-[var(--text-muted)]">
-                  Власних типів зв&apos;язків ще немає. Натисніть «+ Новий тип зв&apos;язку», щоб створити власний тип із довільними обмеженнями категорій.
+                  {isEn
+                    ? 'No custom relationship types yet. Click "+ New Relationship Type" to create a custom type with arbitrary category constraints.'
+                    : "Власних типів зв'язків ще немає. Натисніть «+ Новий тип зв'язку», щоб створити власний тип із довільними обмеженнями категорій."}
                 </div>
               ) : (
                 <div className="divide-y divide-[var(--gold-divider)]/70 rounded-lg border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] overflow-hidden">
@@ -524,13 +590,17 @@ export function RelationTypesModal({
                               )}
                               <span>
                                 {rt.direction === 'bidirectional'
-                                  ? 'Двосторонній'
-                                  : 'Спрямований'}
+                                  ? isEn
+                                    ? 'Bidirectional'
+                                    : 'Двосторонній'
+                                  : isEn
+                                    ? 'Directed'
+                                    : 'Спрямований'}
                               </span>
                             </span>
                             {rt.archived && (
                               <span className="text-[11px] text-[var(--text-muted)] italic">
-                                · Архівний
+                                · {isEn ? 'Archived' : 'Архівний'}
                               </span>
                             )}
                           </div>
@@ -551,12 +621,16 @@ export function RelationTypesModal({
                             <span aria-hidden="true">·</span>
                             <span className="tabular-nums">
                               {usageCount}{' '}
-                              {pluralizeUk(
-                                usageCount,
-                                "зв'язок",
-                                "зв'язки",
-                                "зв'язків"
-                              )}
+                              {isEn
+                                ? usageCount === 1
+                                  ? 'relationship'
+                                  : 'relationships'
+                                : pluralizeUk(
+                                    usageCount,
+                                    "зв'язок",
+                                    "зв'язки",
+                                    "зв'язків"
+                                  )}
                             </span>
                           </div>
                         </div>
@@ -565,8 +639,16 @@ export function RelationTypesModal({
                           <button
                             type="button"
                             onClick={() => openEditForm(rt)}
-                            title="Редагувати тип зв'язку"
-                            aria-label="Редагувати тип зв'язку"
+                            title={
+                              isEn
+                                ? 'Edit relationship type'
+                                : "Редагувати тип зв'язку"
+                            }
+                            aria-label={
+                              isEn
+                                ? 'Edit relationship type'
+                                : "Редагувати тип зв'язку"
+                            }
                             className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                           >
                             <Edit3 className="w-4 h-4" />
@@ -576,13 +658,21 @@ export function RelationTypesModal({
                             onClick={() => handleToggleArchive(rt)}
                             title={
                               rt.archived
-                                ? "Відновити тип зв'язку"
-                                : "Архівувати тип зв'язку (існуючі зв'язки збережуться)"
+                                ? isEn
+                                  ? 'Restore relationship type'
+                                  : "Відновити тип зв'язку"
+                                : isEn
+                                  ? 'Archive relationship type (existing relationships will be preserved)'
+                                  : "Архівувати тип зв'язку (існуючі зв'язки збережуться)"
                             }
                             aria-label={
                               rt.archived
-                                ? "Відновити тип зв'язку"
-                                : "Архівувати тип зв'язку"
+                                ? isEn
+                                  ? 'Restore relationship type'
+                                  : "Відновити тип зв'язку"
+                                : isEn
+                                  ? 'Archive relationship type'
+                                  : "Архівувати тип зв'язку"
                             }
                             className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                           >
@@ -605,13 +695,20 @@ export function RelationTypesModal({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--gold-primary)]" />
                 <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">
-                  Системні типи зв&apos;язків ({systemTypes.length})
+                  {isEn
+                    ? `System Relationship Types (${systemTypes.length})`
+                    : `Системні типи зв'язків (${systemTypes.length})`}
                 </h3>
               </div>
 
               <div className="divide-y divide-[var(--gold-divider)]/70 rounded-lg border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] overflow-hidden">
                 {systemTypes.map((rt) => {
                   const usageCount = relationCountsByType[rt.code] ?? 0;
+                  const localizedLabel = getLocalizedRelationTypeDefLabel(rt, lang);
+                  const localizedReverse = getLocalizedRelationTypeReverseLabel(
+                    rt,
+                    lang
+                  );
                   return (
                     <div
                       key={rt.code}
@@ -620,11 +717,11 @@ export function RelationTypesModal({
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-medium text-sm text-[var(--text-primary)]">
-                            {rt.label}
+                            {localizedLabel}
                           </span>
-                          {rt.reverseLabel && (
+                          {localizedReverse && (
                             <span className="text-xs text-[var(--text-muted)]">
-                              / {rt.reverseLabel}
+                              / {localizedReverse}
                             </span>
                           )}
                           <span className="text-xs text-[var(--gold-primary)] inline-flex items-center gap-1">
@@ -635,8 +732,12 @@ export function RelationTypesModal({
                             )}
                             <span>
                               {rt.direction === 'bidirectional'
-                                ? 'Двосторонній'
-                                : 'Спрямований'}
+                                ? isEn
+                                  ? 'Bidirectional'
+                                  : 'Двосторонній'
+                                : isEn
+                                  ? 'Directed'
+                                  : 'Спрямований'}
                             </span>
                           </span>
                         </div>
@@ -657,18 +758,22 @@ export function RelationTypesModal({
                           <span aria-hidden="true">·</span>
                           <span className="tabular-nums">
                             {usageCount}{' '}
-                            {pluralizeUk(
-                              usageCount,
-                              "зв'язок",
-                              "зв'язки",
-                              "зв'язків"
-                            )}
+                            {isEn
+                              ? usageCount === 1
+                                ? 'relationship'
+                                : 'relationships'
+                              : pluralizeUk(
+                                  usageCount,
+                                  "зв'язок",
+                                  "зв'язки",
+                                  "зв'язків"
+                                )}
                           </span>
                         </div>
                       </div>
 
                       <span className="text-[11px] text-[var(--text-muted)] shrink-0 pt-0.5">
-                        Системний
+                        {isEn ? 'System' : 'Системний'}
                       </span>
                     </div>
                   );

@@ -15,8 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  WORLD_FIELD_SCOPE_LABELS,
-  WORLD_FIELD_TYPE_LABELS,
   WORLD_FIELD_TYPE_ORDER,
   type WorldCategoryDef,
   type WorldEntity,
@@ -27,6 +25,13 @@ import {
   type WorldSchema,
   type WorldSubtypeDef,
 } from '../types/models';
+import {
+  getLocalizedCategoryDefLabel,
+  getLocalizedSubtypeDefLabel,
+  getWorldFieldScopeLabel,
+  getWorldFieldTypeLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 import { createId, pluralizeUk } from '../utils/textMetrics';
 import {
   flattenSubtypeTree,
@@ -58,20 +63,8 @@ interface WorldSchemaManagerProps {
     activityMessage?: string
   ) => void;
   onDeleteRegistryItem: (kind: RegistrySubTab, itemId: string) => void;
+  showTechnicalDetails?: boolean;
 }
-
-const FIELD_TYPE_OPTIONS: CustomSelectOption[] = WORLD_FIELD_TYPE_ORDER.map(
-  (t) => ({
-    value: t,
-    label: WORLD_FIELD_TYPE_LABELS[t],
-  })
-);
-
-const FIELD_SCOPE_OPTIONS: CustomSelectOption[] = [
-  { value: 'shared', label: WORLD_FIELD_SCOPE_LABELS.shared },
-  { value: 'category', label: WORLD_FIELD_SCOPE_LABELS.category },
-  { value: 'subtype', label: WORLD_FIELD_SCOPE_LABELS.subtype },
-];
 
 export function WorldSchemaManager({
   open,
@@ -82,7 +75,28 @@ export function WorldSchemaManager({
   onClose,
   onUpdateSchema,
   onDeleteRegistryItem,
+  showTechnicalDetails = false,
 }: WorldSchemaManagerProps) {
+  const { lang, isEn } = useI18n();
+
+  const fieldTypeOptions = useMemo<CustomSelectOption[]>(
+    () =>
+      WORLD_FIELD_TYPE_ORDER.map((t) => ({
+        value: t,
+        label: getWorldFieldTypeLabel(t, lang),
+      })),
+    [lang]
+  );
+
+  const fieldScopeOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: 'shared', label: getWorldFieldScopeLabel('shared', lang) },
+      { value: 'category', label: getWorldFieldScopeLabel('category', lang) },
+      { value: 'subtype', label: getWorldFieldScopeLabel('subtype', lang) },
+    ],
+    [lang]
+  );
+
   const [activeTab, setActiveTab] = useState<SchemaManagerTab>(initialTab);
   const [registryTab, setRegistryTab] =
     useState<RegistrySubTab>(initialRegistryTab);
@@ -184,13 +198,21 @@ export function WorldSchemaManager({
       false
     );
     return [
-      { value: '', label: 'Кореневий підтип (без батьківського)' },
+      {
+        value: '',
+        label: isEn
+          ? 'Root subtype (no parent)'
+          : 'Кореневий підтип (без батьківського)',
+      },
       ...activeNodes.map(({ subtype, depth }) => ({
         value: subtype.code,
-        label: formatIndentedSubtypeLabel(subtype.label, depth),
+        label: formatIndentedSubtypeLabel(
+          getLocalizedSubtypeDefLabel(subtype, lang),
+          depth
+        ),
       })),
     ];
-  }, [selectedCategoryCode, schema.subtypes]);
+  }, [selectedCategoryCode, schema.subtypes, isEn, lang]);
 
   const parentOptionsForEditingSubtype = useMemo<CustomSelectOption[]>(() => {
     if (!editingSubtypeCode) return [];
@@ -205,16 +227,21 @@ export function WorldSchemaManager({
       )
     );
     return [
-      { value: '', label: 'Кореневий підтип (без батьківського)' },
+      {
+        value: '',
+        label: isEn
+          ? 'Root subtype (no parent)'
+          : 'Кореневий підтип (без батьківського)',
+      },
       ...candidates.map((sub) => ({
         value: sub.code,
         label: formatIndentedSubtypeLabel(
-          sub.label,
+          getLocalizedSubtypeDefLabel(sub, lang),
           depthByCode.get(sub.code) ?? 0
         ),
       })),
     ];
-  }, [editingSubtypeCode, selectedCategoryCode, schema.subtypes]);
+  }, [editingSubtypeCode, selectedCategoryCode, schema.subtypes, isEn, lang]);
 
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,7 +265,9 @@ export function WorldSchemaManager({
         ...prev,
         categories: [...prev.categories, created],
       }),
-      `Додано власну категорію світу «${label}»`
+      isEn
+        ? `Added custom world category "${label}"`
+        : `Додано власну категорію світу «${label}»`
     );
     setNewCategoryLabel('');
     setSelectedCategoryCode(code);
@@ -254,7 +283,9 @@ export function WorldSchemaManager({
           c.code === code ? { ...c, label } : c
         ),
       }),
-      `Перейменовано категорію світу на «${label}»`
+      isEn
+        ? `Renamed world category to "${label}"`
+        : `Перейменовано категорію світу на «${label}»`
     );
     setEditingCatCode(null);
   };
@@ -282,8 +313,12 @@ export function WorldSchemaManager({
         ),
       }),
       nextArchived
-        ? `Архівовано категорію світу «${cat.label}»`
-        : `Відновлено категорію світу «${cat.label}»`
+        ? isEn
+          ? `Archived world category "${cat.label}"`
+          : `Архівовано категорію світу «${cat.label}»`
+        : isEn
+          ? `Restored world category "${cat.label}"`
+          : `Відновлено категорію світу «${cat.label}»`
     );
   };
 
@@ -306,15 +341,15 @@ export function WorldSchemaManager({
       parentSubtypeCode: newSubtypeParent || null,
       archived: false,
     };
+    const catTitle = getCategoryLabel(selectedCategoryCode, schema, lang);
     onUpdateSchema(
       (prev) => ({
         ...prev,
         subtypes: [...prev.subtypes, created],
       }),
-      `Додано підтип «${label}» у категорії «${getCategoryLabel(
-        selectedCategoryCode,
-        schema
-      )}»`
+      isEn
+        ? `Added subtype "${label}" in category "${catTitle}"`
+        : `Додано підтип «${label}» у категорії «${catTitle}»`
     );
     setNewSubtypeLabel('');
     setNewSubtypeParent('');
@@ -336,7 +371,7 @@ export function WorldSchemaManager({
             : s
         ),
       }),
-      `Оновлено підтип «${label}»`
+      isEn ? `Updated subtype "${label}"` : `Оновлено підтип «${label}»`
     );
     setEditingSubtypeCode(null);
   };
@@ -375,8 +410,12 @@ export function WorldSchemaManager({
         ),
       }),
       nextArchived
-        ? `Архівовано підтип «${sub.label}»`
-        : `Відновлено підтип «${sub.label}»`
+        ? isEn
+          ? `Archived subtype "${sub.label}"`
+          : `Архівовано підтип «${sub.label}»`
+        : isEn
+          ? `Restored subtype "${sub.label}"`
+          : `Відновлено підтип «${sub.label}»`
     );
   };
 
@@ -398,34 +437,45 @@ export function WorldSchemaManager({
 
   const fieldFilterOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: 'ALL', label: 'Усі поля' },
-      { value: 'SHARED', label: 'Лише спільні для всіх' },
+      { value: 'ALL', label: isEn ? 'All fields' : 'Усі поля' },
+      {
+        value: 'SHARED',
+        label: isEn ? 'Shared across all entities' : 'Лише спільні для всіх',
+      },
       ...orderedCategories.map((c) => ({
         value: `CAT::${c.code}`,
-        label: `Категорія: ${c.label}`,
+        label: `${isEn ? 'Category' : 'Категорія'}: ${getLocalizedCategoryDefLabel(c, lang)}`,
       })),
     ],
-    [orderedCategories]
+    [orderedCategories, isEn, lang]
   );
 
   const activeCategorySelectOptions = useMemo<CustomSelectOption[]>(
     () =>
       orderedCategories
         .filter((c) => !c.archived || c.code === fieldCategoryCode)
-        .map((c) => ({
-          value: c.code,
-          label: c.archived ? `${c.label} (архів)` : c.label,
-        })),
-    [orderedCategories, fieldCategoryCode]
+        .map((c) => {
+          const catTitle = getLocalizedCategoryDefLabel(c, lang);
+          return {
+            value: c.code,
+            label: c.archived
+              ? `${catTitle} (${isEn ? 'archived' : 'архів'})`
+              : catTitle,
+          };
+        }),
+    [orderedCategories, fieldCategoryCode, isEn, lang]
   );
 
   const fieldSubtypeSelectOptions = useMemo<CustomSelectOption[]>(() => {
     const nodes = flattenSubtypeTree(fieldCategoryCode, schema.subtypes, false);
     return nodes.map(({ subtype, depth }) => ({
       value: subtype.code,
-      label: formatIndentedSubtypeLabel(subtype.label, depth),
+      label: formatIndentedSubtypeLabel(
+        getLocalizedSubtypeDefLabel(subtype, lang),
+        depth
+      ),
     }));
-  }, [fieldCategoryCode, schema.subtypes]);
+  }, [fieldCategoryCode, schema.subtypes, lang]);
 
   useEffect(() => {
     if (
@@ -511,7 +561,9 @@ export function WorldSchemaManager({
               : f
           ),
         }),
-        `Оновлено поле сутностей «${trimmedLabel}»`
+        isEn
+          ? `Updated entity field "${trimmedLabel}"`
+          : `Оновлено поле сутностей «${trimmedLabel}»`
       );
     } else {
       const existingCodes = new Set(schema.fields.map((f) => f.code));
@@ -537,7 +589,9 @@ export function WorldSchemaManager({
           ...prev,
           fields: [...prev.fields, created],
         }),
-        `Додано поле сутностей «${trimmedLabel}»`
+        isEn
+          ? `Added entity field "${trimmedLabel}"`
+          : `Додано поле сутностей «${trimmedLabel}»`
       );
     }
 
@@ -567,8 +621,12 @@ export function WorldSchemaManager({
         ),
       }),
       nextArchived
-        ? `Архівовано поле «${field.label}»`
-        : `Відновлено поле «${field.label}»`
+        ? isEn
+          ? `Archived field "${field.label}"`
+          : `Архівовано поле «${field.label}»`
+        : isEn
+          ? `Restored field "${field.label}"`
+          : `Відновлено поле «${field.label}»`
     );
   };
 
@@ -616,14 +674,21 @@ export function WorldSchemaManager({
       description: newRegDesc.trim(),
       archived: false,
     };
-    const kindLabel =
-      registryTab === 'races' ? 'расу / народ' : 'вид / породу';
+    const kindLabel = isEn
+      ? registryTab === 'races'
+        ? 'race / people'
+        : 'species / breed'
+      : registryTab === 'races'
+        ? 'расу / народ'
+        : 'вид / породу';
     onUpdateSchema(
       (prev) => ({
         ...prev,
         [registryTab]: [...prev[registryTab], created],
       }),
-      `Додано ${kindLabel} «${name}» до довідника`
+      isEn
+        ? `Added ${kindLabel} "${name}" to registry`
+        : `Додано ${kindLabel} «${name}» до довідника`
     );
     setNewRegName('');
     setNewRegDesc('');
@@ -641,7 +706,9 @@ export function WorldSchemaManager({
             : item
         ),
       }),
-      `Оновлено запис довідника «${name}»`
+      isEn
+        ? `Updated registry entry "${name}"`
+        : `Оновлено запис довідника «${name}»`
     );
     setEditingRegId(null);
   };
@@ -656,8 +723,12 @@ export function WorldSchemaManager({
         ),
       }),
       nextArchived
-        ? `Архівовано запис довідника «${item.name}»`
-        : `Відновлено запис довідника «${item.name}»`
+        ? isEn
+          ? `Archived registry entry "${item.name}"`
+          : `Архівовано запис довідника «${item.name}»`
+        : isEn
+          ? `Restored registry entry "${item.name}"`
+          : `Відновлено запис довідника «${item.name}»`
     );
   };
 
@@ -677,7 +748,9 @@ export function WorldSchemaManager({
       }}
       role="dialog"
       aria-modal="true"
-      aria-label="Схема світу та довідники"
+      aria-label={
+        isEn ? 'World Schema & Registries' : 'Схема світу та довідники'
+      }
     >
       <div className="w-full max-w-5xl h-[min(88vh,800px)] flex flex-col">
         <OrnateCard
@@ -688,17 +761,22 @@ export function WorldSchemaManager({
           <div className="px-6 py-4 border-b border-[var(--gold-divider)] flex items-center justify-between gap-4 shrink-0 bg-[var(--bg-sidebar)]/65">
             <div>
               <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-wide leading-tight">
-                Схема світу та довідники
+                {isEn
+                  ? 'World Schema & Registries'
+                  : 'Схема світу та довідники'}
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Недеструктивне керування категоріями, багаторівневими підтипами,
-                полями та довідниками
+                {isEn
+                  ? 'Non-destructive management of categories, multi-level subtypes, custom fields, and registries'
+                  : 'Недеструктивне керування категоріями, багаторівневими підтипами, полями та довідниками'}
               </p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрити менеджер схеми"
+              aria-label={
+                isEn ? 'Close schema manager' : 'Закрити менеджер схеми'
+              }
               className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <X className="w-5 h-5" />
@@ -708,7 +786,9 @@ export function WorldSchemaManager({
           {/* 3-Tab Navigation Bar */}
           <div
             role="tablist"
-            aria-label="Розділи схеми світу"
+            aria-label={
+              isEn ? 'World schema sections' : 'Розділи схеми світу'
+            }
             className="px-6 pt-3 pb-0 border-b border-[var(--gold-divider)] flex items-center gap-1 bg-[var(--bg-surface)]/50 shrink-0"
           >
             <button
@@ -723,7 +803,7 @@ export function WorldSchemaManager({
               }`}
             >
               <Layers className="w-4 h-4 text-[var(--gold-primary)]" />
-              <span>Типи і підтипи</span>
+              <span>{isEn ? 'Types & Subtypes' : 'Типи і підтипи'}</span>
               <span className="text-xs opacity-75 tabular-nums">
                 ({schema.categories.filter((c) => !c.archived).length})
               </span>
@@ -741,7 +821,7 @@ export function WorldSchemaManager({
               }`}
             >
               <ListChecks className="w-4 h-4 text-[var(--gold-primary)]" />
-              <span>Поля сутностей</span>
+              <span>{isEn ? 'Entity Fields' : 'Поля сутностей'}</span>
               <span className="text-xs opacity-75 tabular-nums">
                 ({schema.fields.filter((f) => !f.archived).length})
               </span>
@@ -759,7 +839,7 @@ export function WorldSchemaManager({
               }`}
             >
               <BookMarked className="w-4 h-4 text-[var(--gold-primary)]" />
-              <span>Довідники</span>
+              <span>{isEn ? 'Registries' : 'Довідники'}</span>
               <span className="text-xs opacity-75 tabular-nums">
                 ({schema.races.length + schema.species.length})
               </span>
@@ -775,11 +855,12 @@ export function WorldSchemaManager({
                 <div className="flex flex-col min-h-0 overflow-hidden p-5">
                   <div className="mb-3 shrink-0">
                     <h3 className="font-display text-xl font-semibold text-[var(--text-primary)]">
-                      Кореневі категорії
+                      {isEn ? 'Root Categories' : 'Кореневі категорії'}
                     </h3>
                     <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                      11 системних категорій захищені від видалення. Власні
-                      категорії можна архівувати без втрати даних.
+                      {isEn
+                        ? '11 system categories are protected from deletion. Custom categories can be archived without losing data.'
+                        : '11 системних категорій захищені від видалення. Власні категорії можна архівувати без втрати даних.'}
                     </p>
                   </div>
 
@@ -792,7 +873,11 @@ export function WorldSchemaManager({
                       type="text"
                       value={newCategoryLabel}
                       onChange={(e) => setNewCategoryLabel(e.target.value)}
-                      placeholder="Назва нової категорії…"
+                      placeholder={
+                        isEn
+                          ? 'New category name…'
+                          : 'Назва нової категорії…'
+                      }
                       className="h-10 box-border flex-1 px-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70"
                     />
                     <button
@@ -801,7 +886,9 @@ export function WorldSchemaManager({
                       className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium disabled:opacity-45 hover:brightness-105 transition-all whitespace-nowrap shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Власна категорія</span>
+                      <span>
+                        {isEn ? 'Custom Category' : 'Власна категорія'}
+                      </span>
                     </button>
                   </form>
 
@@ -811,6 +898,10 @@ export function WorldSchemaManager({
                       const isSelected = cat.code === selectedCategoryCode;
                       const isEditing = editingCatCode === cat.code;
                       const count = entityCountByCat[cat.code] ?? 0;
+                      const displayCatLabel = getLocalizedCategoryDefLabel(
+                        cat,
+                        lang
+                      );
 
                       return (
                         <div
@@ -852,7 +943,7 @@ export function WorldSchemaManager({
                                 onClick={() =>
                                   handleSaveCategoryRename(cat.code)
                                 }
-                                title="Зберегти"
+                                title={isEn ? 'Save' : 'Зберегти'}
                                 className="p-1.5 rounded text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                               >
                                 <Check className="w-4 h-4" />
@@ -860,7 +951,7 @@ export function WorldSchemaManager({
                               <button
                                 type="button"
                                 onClick={() => setEditingCatCode(null)}
-                                title="Скасувати"
+                                title={isEn ? 'Cancel' : 'Скасувати'}
                                 className="p-1.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                               >
                                 <X className="w-4 h-4" />
@@ -876,31 +967,39 @@ export function WorldSchemaManager({
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="text-sm font-medium text-[var(--text-primary)] truncate">
-                                      {cat.label}
+                                      {displayCatLabel}
                                     </span>
                                     {cat.isSystem ? (
                                       <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] text-[var(--text-muted)]">
-                                        Системна
+                                        {isEn ? 'System' : 'Системна'}
                                       </span>
                                     ) : cat.archived ? (
                                       <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--danger-bg)] border border-[var(--danger-border)] text-[var(--danger-text)]">
-                                        Архів
+                                        {isEn ? 'Archived' : 'Архів'}
                                       </span>
                                     ) : null}
                                   </div>
                                   <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-0.5">
-                                    <span className="font-code opacity-80">
-                                      {cat.code}
-                                    </span>
-                                    <span>·</span>
+                                    {showTechnicalDetails && (
+                                      <>
+                                        <span className="font-code opacity-80">
+                                          {cat.code}
+                                        </span>
+                                        <span>·</span>
+                                      </>
+                                    )}
                                     <span className="tabular-nums">
                                       {count}{' '}
-                                      {pluralizeUk(
-                                        count,
-                                        'сутність',
-                                        'сутності',
-                                        'сутностей'
-                                      )}
+                                      {isEn
+                                        ? count === 1
+                                          ? 'entity'
+                                          : 'entities'
+                                        : pluralizeUk(
+                                            count,
+                                            'сутність',
+                                            'сутності',
+                                            'сутностей'
+                                          )}
                                     </span>
                                   </div>
                                 </div>
@@ -916,7 +1015,7 @@ export function WorldSchemaManager({
                                     handleMoveCategory(cat.code, 'up')
                                   }
                                   disabled={idx === 0}
-                                  title="Перемістити вище"
+                                  title={isEn ? 'Move up' : 'Перемістити вище'}
                                   className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-25"
                                 >
                                   <ChevronUp className="w-3.5 h-3.5" />
@@ -927,7 +1026,9 @@ export function WorldSchemaManager({
                                     handleMoveCategory(cat.code, 'down')
                                   }
                                   disabled={idx === orderedCategories.length - 1}
-                                  title="Перемістити нижче"
+                                  title={
+                                    isEn ? 'Move down' : 'Перемістити нижче'
+                                  }
                                   className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-25"
                                 >
                                   <ChevronDown className="w-3.5 h-3.5" />
@@ -936,9 +1037,13 @@ export function WorldSchemaManager({
                                   type="button"
                                   onClick={() => {
                                     setEditingCatCode(cat.code);
-                                    setEditingCatLabel(cat.label);
+                                    setEditingCatLabel(displayCatLabel);
                                   }}
-                                  title="Перейменувати відображувану назву"
+                                  title={
+                                    isEn
+                                      ? 'Rename display name'
+                                      : 'Перейменувати відображувану назву'
+                                  }
                                   className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
@@ -951,8 +1056,12 @@ export function WorldSchemaManager({
                                     }
                                     title={
                                       cat.archived
-                                        ? 'Відновити категорію'
-                                        : 'Архівувати категорію'
+                                        ? isEn
+                                          ? 'Restore category'
+                                          : 'Відновити категорію'
+                                        : isEn
+                                          ? 'Archive category'
+                                          : 'Архівувати категорію'
                                     }
                                     className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                   >
@@ -978,12 +1087,16 @@ export function WorldSchemaManager({
                     <div className="flex items-center gap-2">
                       <FolderTree className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
                       <h3 className="font-display text-xl font-semibold text-[var(--text-primary)] truncate">
-                        Підтипи: {selectedCategory?.label}
+                        {isEn ? 'Subtypes' : 'Підтипи'}:{' '}
+                        {selectedCategory
+                          ? getLocalizedCategoryDefLabel(selectedCategory, lang)
+                          : ''}
                       </h3>
                     </div>
                     <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                      Підтримуються багаторівневі підтипи із захистом від
-                      циклів. Вбудовані підтипи локацій захищені від видалення.
+                      {isEn
+                        ? 'Multi-level subtypes with cycle protection are supported. Built-in location subtypes are protected from deletion.'
+                        : 'Підтримуються багаторівневі підтипи із захистом від циклів. Вбудовані підтипи локацій захищені від видалення.'}
                     </p>
                   </div>
 
@@ -997,7 +1110,11 @@ export function WorldSchemaManager({
                         type="text"
                         value={newSubtypeLabel}
                         onChange={(e) => setNewSubtypeLabel(e.target.value)}
-                        placeholder="Назва нового підтипу…"
+                        placeholder={
+                          isEn
+                            ? 'New subtype name…'
+                            : 'Назва нового підтипу…'
+                        }
                         className="h-10 box-border flex-1 px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70"
                       />
                       <button
@@ -1006,7 +1123,7 @@ export function WorldSchemaManager({
                         className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium disabled:opacity-45 hover:brightness-105 transition-all whitespace-nowrap shrink-0"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Додати підтип</span>
+                        <span>{isEn ? 'Add Subtype' : 'Додати підтип'}</span>
                       </button>
                     </div>
                     {activeParentOptionsForNewSubtype.length > 1 && (
@@ -1014,7 +1131,9 @@ export function WorldSchemaManager({
                         value={newSubtypeParent}
                         options={activeParentOptionsForNewSubtype}
                         onChange={setNewSubtypeParent}
-                        ariaLabel="Батьківський підтип"
+                        ariaLabel={
+                          isEn ? 'Parent subtype' : 'Батьківський підтип'
+                        }
                       />
                     )}
                   </form>
@@ -1023,8 +1142,9 @@ export function WorldSchemaManager({
                   <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
                     {flattenedSubtypes.length === 0 ? (
                       <div className="py-10 px-4 text-center rounded-lg border border-dashed border-[var(--gold-border-soft)] text-xs text-[var(--text-muted)]">
-                        У категорії «{selectedCategory?.label}» поки немає
-                        підтипів. Додайте перший підтип вище.
+                        {isEn
+                          ? `Category "${selectedCategory ? getLocalizedCategoryDefLabel(selectedCategory, lang) : ''}" has no subtypes yet. Add the first subtype above.`
+                          : `У категорії «${selectedCategory ? getLocalizedCategoryDefLabel(selectedCategory, lang) : ''}» поки немає підтипів. Додайте перший підтип вище.`}
                       </div>
                     ) : (
                       flattenedSubtypes.map(({ subtype, depth }) => {
@@ -1033,6 +1153,10 @@ export function WorldSchemaManager({
                           entityCountBySubtype[
                             `${subtype.categoryCode}::${subtype.code}`
                           ] ?? 0;
+                        const displaySubLabel = getLocalizedSubtypeDefLabel(
+                          subtype,
+                          lang
+                        );
 
                         return (
                           <div
@@ -1061,7 +1185,11 @@ export function WorldSchemaManager({
                                   value={editingSubtypeParent}
                                   options={parentOptionsForEditingSubtype}
                                   onChange={setEditingSubtypeParent}
-                                  ariaLabel="Батьківський підтип"
+                                  ariaLabel={
+                                    isEn
+                                      ? 'Parent subtype'
+                                      : 'Батьківський підтип'
+                                  }
                                 />
                                 <div className="flex items-center justify-end gap-2">
                                   <button
@@ -1069,7 +1197,7 @@ export function WorldSchemaManager({
                                     onClick={() => setEditingSubtypeCode(null)}
                                     className="px-3 py-1 rounded text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                                   >
-                                    Скасувати
+                                    {isEn ? 'Cancel' : 'Скасувати'}
                                   </button>
                                   <button
                                     type="button"
@@ -1078,7 +1206,7 @@ export function WorldSchemaManager({
                                     }
                                     className="px-3 py-1 rounded text-xs font-medium bg-[var(--bg-active)] border border-[var(--gold-primary)] text-[var(--gold-bright)]"
                                   >
-                                    Зберегти
+                                    {isEn ? 'Save' : 'Зберегти'}
                                   </button>
                                 </div>
                               </div>
@@ -1095,31 +1223,39 @@ export function WorldSchemaManager({
                                       </span>
                                     )}
                                     <span className="text-sm font-medium text-[var(--text-primary)] truncate">
-                                      {subtype.label}
+                                      {displaySubLabel}
                                     </span>
                                     {subtype.isSystem ? (
                                       <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] text-[var(--text-muted)]">
-                                        Системний
+                                        {isEn ? 'System' : 'Системний'}
                                       </span>
                                     ) : subtype.archived ? (
                                       <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--danger-bg)] border border-[var(--danger-border)] text-[var(--danger-text)]">
-                                        Архів
+                                        {isEn ? 'Archived' : 'Архів'}
                                       </span>
                                     ) : null}
                                   </div>
                                   <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-0.5">
-                                    <span className="font-code opacity-80">
-                                      {subtype.code}
-                                    </span>
-                                    <span>·</span>
+                                    {showTechnicalDetails && (
+                                      <>
+                                        <span className="font-code opacity-80">
+                                          {subtype.code}
+                                        </span>
+                                        <span>·</span>
+                                      </>
+                                    )}
                                     <span className="tabular-nums">
                                       {usageCount}{' '}
-                                      {pluralizeUk(
-                                        usageCount,
-                                        'сутність',
-                                        'сутності',
-                                        'сутностей'
-                                      )}
+                                      {isEn
+                                        ? usageCount === 1
+                                          ? 'entity'
+                                          : 'entities'
+                                        : pluralizeUk(
+                                            usageCount,
+                                            'сутність',
+                                            'сутності',
+                                            'сутностей'
+                                          )}
                                     </span>
                                   </div>
                                 </div>
@@ -1130,7 +1266,7 @@ export function WorldSchemaManager({
                                     onClick={() =>
                                       handleMoveSubtype(subtype.code, 'up')
                                     }
-                                    title="Вище"
+                                    title={isEn ? 'Move up' : 'Вище'}
                                     className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                   >
                                     <ChevronUp className="w-3.5 h-3.5" />
@@ -1140,7 +1276,7 @@ export function WorldSchemaManager({
                                     onClick={() =>
                                       handleMoveSubtype(subtype.code, 'down')
                                     }
-                                    title="Нижче"
+                                    title={isEn ? 'Move down' : 'Нижче'}
                                     className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                   >
                                     <ChevronDown className="w-3.5 h-3.5" />
@@ -1149,12 +1285,14 @@ export function WorldSchemaManager({
                                     type="button"
                                     onClick={() => {
                                       setEditingSubtypeCode(subtype.code);
-                                      setEditingSubtypeLabel(subtype.label);
+                                      setEditingSubtypeLabel(displaySubLabel);
                                       setEditingSubtypeParent(
                                         subtype.parentSubtypeCode ?? ''
                                       );
                                     }}
-                                    title="Редагувати підтип"
+                                    title={
+                                      isEn ? 'Edit subtype' : 'Редагувати підтип'
+                                    }
                                     className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
@@ -1167,8 +1305,12 @@ export function WorldSchemaManager({
                                       }
                                       title={
                                         subtype.archived
-                                          ? 'Відновити підтип'
-                                          : 'Архівувати підтип'
+                                          ? isEn
+                                            ? 'Restore subtype'
+                                            : 'Відновити підтип'
+                                          : isEn
+                                            ? 'Archive subtype'
+                                            : 'Архівувати підтип'
                                       }
                                       className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                     >
@@ -1201,12 +1343,17 @@ export function WorldSchemaManager({
                       value={fieldScopeFilter}
                       options={fieldFilterOptions}
                       onChange={setFieldScopeFilter}
-                      ariaLabel="Фільтр полів за областю дії"
+                      ariaLabel={
+                        isEn
+                          ? 'Filter fields by scope'
+                          : 'Фільтр полів за областю дії'
+                      }
                       className="w-[260px]"
                     />
                     <span className="text-xs text-[var(--text-muted)] hidden sm:inline">
-                      Архівування поля не видаляє вже збережені значення у
-                      сутностях.
+                      {isEn
+                        ? 'Archiving a field does not delete values already saved in entities.'
+                        : 'Архівування поля не видаляє вже збережені значення у сутностях.'}
                     </span>
                   </div>
 
@@ -1216,7 +1363,7 @@ export function WorldSchemaManager({
                     className="h-10 inline-flex items-center gap-1.5 px-4 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 transition-all whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Додати поле</span>
+                    <span>{isEn ? 'Add Field' : 'Додати поле'}</span>
                   </button>
                 </div>
 
@@ -1229,8 +1376,12 @@ export function WorldSchemaManager({
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="font-display text-lg font-semibold text-[var(--text-primary)]">
                         {editingFieldCode
-                          ? 'Редагування поля'
-                          : 'Нове поле сутностей'}
+                          ? isEn
+                            ? 'Edit Field'
+                            : 'Редагування поля'
+                          : isEn
+                            ? 'New Entity Field'
+                            : 'Нове поле сутностей'}
                       </h4>
                       <button
                         type="button"
@@ -1247,13 +1398,17 @@ export function WorldSchemaManager({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
                         <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                          Назва поля
+                          {isEn ? 'Field Name' : 'Назва поля'}
                         </label>
                         <input
                           type="text"
                           value={fieldLabel}
                           onChange={(e) => setFieldLabel(e.target.value)}
-                          placeholder="Напр.: Вік, Титул, Населення…"
+                          placeholder={
+                            isEn
+                              ? 'e.g. Age, Title, Population…'
+                              : 'Напр.: Вік, Титул, Населення…'
+                          }
                           required
                           className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)]"
                         />
@@ -1261,26 +1416,26 @@ export function WorldSchemaManager({
 
                       <div>
                         <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                          Тип поля
+                          {isEn ? 'Field Type' : 'Тип поля'}
                         </label>
                         <CustomSelect
                           value={fieldType}
-                          options={FIELD_TYPE_OPTIONS}
+                          options={fieldTypeOptions}
                           disabled={Boolean(editingFieldCode)}
                           onChange={(v) => setFieldType(v as WorldFieldType)}
-                          ariaLabel="Тип поля"
+                          ariaLabel={isEn ? 'Field type' : 'Тип поля'}
                         />
                       </div>
 
                       <div>
                         <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                          Область дії
+                          {isEn ? 'Scope' : 'Область дії'}
                         </label>
                         <CustomSelect
                           value={fieldScope}
-                          options={FIELD_SCOPE_OPTIONS}
+                          options={fieldScopeOptions}
                           onChange={(v) => setFieldScope(v as WorldFieldScope)}
-                          ariaLabel="Область дії поля"
+                          ariaLabel={isEn ? 'Field scope' : 'Область дії поля'}
                         />
                       </div>
                     </div>
@@ -1289,28 +1444,40 @@ export function WorldSchemaManager({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                            Цільова категорія
+                            {isEn ? 'Target Category' : 'Цільова категорія'}
                           </label>
                           <CustomSelect
                             value={fieldCategoryCode}
                             options={activeCategorySelectOptions}
                             onChange={setFieldCategoryCode}
-                            ariaLabel="Цільова категорія поля"
+                            ariaLabel={
+                              isEn
+                                ? 'Field target category'
+                                : 'Цільова категорія поля'
+                            }
                           />
                         </div>
 
                         {fieldScope === 'subtype' && (
                           <div>
                             <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                              Цільовий підтип
+                              {isEn ? 'Target Subtype' : 'Цільовий підтип'}
                             </label>
                             <CustomSelect
                               value={fieldSubtypeCode}
                               options={fieldSubtypeSelectOptions}
-                              placeholder="У цій категорії немає підтипів"
+                              placeholder={
+                                isEn
+                                  ? 'No subtypes in this category'
+                                  : 'У цій категорії немає підтипів'
+                              }
                               disabled={fieldSubtypeSelectOptions.length === 0}
                               onChange={setFieldSubtypeCode}
-                              ariaLabel="Цільовий підтип поля"
+                              ariaLabel={
+                                isEn
+                                  ? 'Field target subtype'
+                                  : 'Цільовий підтип поля'
+                              }
                             />
                           </div>
                         )}
@@ -1320,13 +1487,19 @@ export function WorldSchemaManager({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                          Підказка (необов’язково)
+                          {isEn
+                            ? 'Placeholder (optional)'
+                            : 'Підказка (необов’язково)'}
                         </label>
                         <input
                           type="text"
                           value={fieldPlaceholder}
                           onChange={(e) => setFieldPlaceholder(e.target.value)}
-                          placeholder="Напр.: Введіть значення…"
+                          placeholder={
+                            isEn
+                              ? 'e.g. Enter value…'
+                              : 'Напр.: Введіть значення…'
+                          }
                           className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)]"
                         />
                       </div>
@@ -1335,7 +1508,9 @@ export function WorldSchemaManager({
                         fieldType === 'multiselect') && (
                         <div>
                           <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                            Варіанти списку (через кому)
+                            {isEn
+                              ? 'List options (comma-separated)'
+                              : 'Варіанти списку (через кому)'}
                           </label>
                           <input
                             type="text"
@@ -1343,7 +1518,11 @@ export function WorldSchemaManager({
                             onChange={(e) =>
                               setFieldOptionsDraft(e.target.value)
                             }
-                            placeholder="Напр.: Низький, Середній, Високий"
+                            placeholder={
+                              isEn
+                                ? 'e.g. Low, Medium, High'
+                                : 'Напр.: Низький, Середній, Високий'
+                            }
                             className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)]"
                           />
                         </div>
@@ -1359,7 +1538,7 @@ export function WorldSchemaManager({
                         }}
                         className="px-3.5 py-2 rounded-lg border border-[var(--gold-border-soft)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                       >
-                        Скасувати
+                        {isEn ? 'Cancel' : 'Скасувати'}
                       </button>
                       <button
                         type="submit"
@@ -1369,7 +1548,13 @@ export function WorldSchemaManager({
                         }
                         className="px-4 py-2 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium disabled:opacity-45"
                       >
-                        {editingFieldCode ? 'Зберегти поле' : 'Створити поле'}
+                        {editingFieldCode
+                          ? isEn
+                            ? 'Save Field'
+                            : 'Зберегти поле'
+                          : isEn
+                            ? 'Create Field'
+                            : 'Створити поле'}
                       </button>
                     </div>
                   </form>
@@ -1380,34 +1565,41 @@ export function WorldSchemaManager({
                   {filteredFields.length === 0 ? (
                     <div className="py-12 px-6 text-center rounded-lg border border-dashed border-[var(--gold-border-soft)]">
                       <p className="font-display text-xl text-[var(--text-primary)]">
-                        Додаткових полів ще немає
+                        {isEn
+                          ? 'No custom fields yet'
+                          : 'Додаткових полів ще немає'}
                       </p>
                       <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto">
-                        Створіть типізовані поля (текст, число, прапорець,
-                        список, мультивибір, дата/епоха) для всіх сутностей,
-                        окремої категорії чи підтипу.
+                        {isEn
+                          ? 'Create typed fields (text, number, checkbox, select, multi-select, date/era) for all entities, a specific category, or a subtype.'
+                          : 'Створіть типізовані поля (текст, число, прапорець, список, мультивибір, дата/епоха) для всіх сутностей, окремої категорії чи підтипу.'}
                       </p>
                     </div>
                   ) : (
                     filteredFields.map((field, idx) => {
                       const scopeDesc =
                         field.scope === 'shared'
-                          ? 'Спільне для всіх'
+                          ? isEn
+                            ? 'Shared across all'
+                            : 'Спільне для всіх'
                           : field.scope === 'category'
-                          ? `Категорія: ${getCategoryLabel(
-                              field.categoryCode ?? '',
-                              schema
-                            )}`
-                          : `Підтип: ${getCategoryLabel(
-                              field.categoryCode ?? '',
-                              schema
-                            )} › ${
-                              getSubtypeLabel(
-                                field.subtypeCode,
+                            ? `${isEn ? 'Category' : 'Категорія'}: ${getCategoryLabel(
+                                field.categoryCode ?? '',
                                 schema,
-                                field.categoryCode ?? undefined
-                              ) ?? field.subtypeCode
-                            }`;
+                                lang
+                              )}`
+                            : `${isEn ? 'Subtype' : 'Підтип'}: ${getCategoryLabel(
+                                field.categoryCode ?? '',
+                                schema,
+                                lang
+                              )} › ${
+                                getSubtypeLabel(
+                                  field.subtypeCode,
+                                  schema,
+                                  field.categoryCode ?? undefined,
+                                  lang
+                                ) ?? field.subtypeCode
+                              }`;
 
                       return (
                         <div
@@ -1424,30 +1616,36 @@ export function WorldSchemaManager({
                                 {field.label}
                               </span>
                               <span className="px-2 py-0.5 rounded text-[11px] bg-[var(--bg-active)] border border-[var(--gold-border-soft)] text-[var(--gold-bright)]">
-                                {WORLD_FIELD_TYPE_LABELS[field.type]}
+                                {getWorldFieldTypeLabel(field.type, lang)}
                               </span>
                               <span className="px-2 py-0.5 rounded text-[11px] bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] text-[var(--text-secondary)]">
                                 {scopeDesc}
                               </span>
                               {field.archived && (
                                 <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--danger-bg)] border border-[var(--danger-border)] text-[var(--danger-text)]">
-                                  Архів
+                                  {isEn ? 'Archived' : 'Архів'}
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-1 flex-wrap">
-                              <span className="font-code opacity-80">
-                                {field.code}
-                              </span>
-                              {field.options && field.options.length > 0 && (
-                                <>
-                                  <span>·</span>
-                                  <span className="truncate max-w-md">
-                                    Варіанти: {field.options.join(', ')}
+                            {(showTechnicalDetails ||
+                              (field.options && field.options.length > 0)) && (
+                              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-1 flex-wrap">
+                                {showTechnicalDetails && (
+                                  <span className="font-code opacity-80">
+                                    {field.code}
                                   </span>
-                                </>
-                              )}
-                            </div>
+                                )}
+                                {field.options && field.options.length > 0 && (
+                                  <>
+                                    {showTechnicalDetails && <span>·</span>}
+                                    <span className="truncate max-w-md">
+                                      {isEn ? 'Options:' : 'Варіанти:'}{' '}
+                                      {field.options.join(', ')}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
@@ -1455,7 +1653,7 @@ export function WorldSchemaManager({
                               type="button"
                               onClick={() => handleMoveField(field.code, 'up')}
                               disabled={idx === 0}
-                              title="Вище"
+                              title={isEn ? 'Move up' : 'Вище'}
                               className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-25"
                             >
                               <ChevronUp className="w-3.5 h-3.5" />
@@ -1466,7 +1664,7 @@ export function WorldSchemaManager({
                                 handleMoveField(field.code, 'down')
                               }
                               disabled={idx === filteredFields.length - 1}
-                              title="Нижче"
+                              title={isEn ? 'Move down' : 'Нижче'}
                               className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-25"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
@@ -1474,7 +1672,9 @@ export function WorldSchemaManager({
                             <button
                               type="button"
                               onClick={() => openEditFieldForm(field)}
-                              title="Редагувати поле"
+                              title={
+                                isEn ? 'Edit field' : 'Редагувати поле'
+                              }
                               className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
@@ -1484,8 +1684,12 @@ export function WorldSchemaManager({
                               onClick={() => handleToggleArchiveField(field)}
                               title={
                                 field.archived
-                                  ? 'Відновити поле'
-                                  : 'Архівувати поле'
+                                  ? isEn
+                                    ? 'Restore field'
+                                    : 'Відновити поле'
+                                  : isEn
+                                    ? 'Archive field'
+                                    : 'Архівувати поле'
                               }
                               className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                             >
@@ -1511,7 +1715,7 @@ export function WorldSchemaManager({
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4 shrink-0">
                   <div
                     role="group"
-                    aria-label="Вибір довідника"
+                    aria-label={isEn ? 'Select registry' : 'Вибір довідника'}
                     className="h-10 box-border inline-flex items-center p-1 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)]"
                   >
                     <button
@@ -1523,7 +1727,7 @@ export function WorldSchemaManager({
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <span>Раси / народи</span>
+                      <span>{isEn ? 'Races / Peoples' : 'Раси / народи'}</span>
                       <span className="opacity-75 tabular-nums">
                         ({schema.races.length})
                       </span>
@@ -1537,7 +1741,7 @@ export function WorldSchemaManager({
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <span>Види / породи</span>
+                      <span>{isEn ? 'Species / Breeds' : 'Види / породи'}</span>
                       <span className="opacity-75 tabular-nums">
                         ({schema.species.length})
                       </span>
@@ -1546,8 +1750,12 @@ export function WorldSchemaManager({
 
                   <span className="text-xs text-[var(--text-muted)]">
                     {registryTab === 'races'
-                      ? 'Використовується у картках категорії «Персонажі»'
-                      : 'Використовується у картках категорії «Створіння»'}
+                      ? isEn
+                        ? 'Used in "Characters" category cards'
+                        : 'Використовується у картках категорії «Персонажі»'
+                      : isEn
+                        ? 'Used in "Creatures" category cards'
+                        : 'Використовується у картках категорії «Створіння»'}
                   </span>
                 </div>
 
@@ -1562,8 +1770,12 @@ export function WorldSchemaManager({
                     onChange={(e) => setNewRegName(e.target.value)}
                     placeholder={
                       registryTab === 'races'
-                        ? 'Назва раси або народу…'
-                        : 'Назва виду або породи…'
+                        ? isEn
+                          ? 'Race or people name…'
+                          : 'Назва раси або народу…'
+                        : isEn
+                          ? 'Species or breed name…'
+                          : 'Назва виду або породи…'
                     }
                     className="h-10 box-border px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70"
                   />
@@ -1571,7 +1783,11 @@ export function WorldSchemaManager({
                     type="text"
                     value={newRegDesc}
                     onChange={(e) => setNewRegDesc(e.target.value)}
-                    placeholder="Короткий опис (необов’язково)…"
+                    placeholder={
+                      isEn
+                        ? 'Brief description (optional)…'
+                        : 'Короткий опис (необов’язково)…'
+                    }
                     className="h-10 box-border px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70"
                   />
                   <button
@@ -1580,7 +1796,7 @@ export function WorldSchemaManager({
                     className="h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium disabled:opacity-45 hover:brightness-105 transition-all whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Додати</span>
+                    <span>{isEn ? 'Add' : 'Додати'}</span>
                   </button>
                 </form>
 
@@ -1590,13 +1806,21 @@ export function WorldSchemaManager({
                     <div className="py-12 px-6 text-center rounded-lg border border-dashed border-[var(--gold-border-soft)]">
                       <p className="font-display text-xl text-[var(--text-primary)]">
                         {registryTab === 'races'
-                          ? 'Довідник рас і народів порожній'
-                          : 'Довідник видів і порід порожній'}
+                          ? isEn
+                            ? 'Races & Peoples registry is empty'
+                            : 'Довідник рас і народів порожній'
+                          : isEn
+                            ? 'Species & Breeds registry is empty'
+                            : 'Довідник видів і порід порожній'}
                       </p>
                       <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto">
                         {registryTab === 'races'
-                          ? 'Додайте народи, раси чи походження вашого світу — вони стануть доступними для вибору в картках персонажів.'
-                          : 'Додайте види, класи або породи істот — вони стануть доступними для вибору в картках створінь.'}
+                          ? isEn
+                            ? 'Add peoples, races, or origins of your world — they will become selectable in character cards.'
+                            : 'Додайте народи, раси чи походження вашого світу — вони стануть доступними для вибору в картках персонажів.'
+                          : isEn
+                            ? 'Add species, classes, or breeds of creatures — they will become selectable in creature cards.'
+                            : 'Додайте види, класи або породи істот — вони стануть доступними для вибору в картках створінь.'}
                       </p>
                     </div>
                   ) : (
@@ -1632,7 +1856,11 @@ export function WorldSchemaManager({
                                   onChange={(e) =>
                                     setEditingRegDesc(e.target.value)
                                   }
-                                  placeholder="Короткий опис…"
+                                  placeholder={
+                                    isEn
+                                      ? 'Brief description…'
+                                      : 'Короткий опис…'
+                                  }
                                   className="h-9 px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] text-sm text-[var(--text-primary)] focus:outline-none"
                                 />
                               </div>
@@ -1642,7 +1870,7 @@ export function WorldSchemaManager({
                                   onClick={() => setEditingRegId(null)}
                                   className="px-3 py-1 rounded text-xs text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                                 >
-                                  Скасувати
+                                  {isEn ? 'Cancel' : 'Скасувати'}
                                 </button>
                                 <button
                                   type="button"
@@ -1651,7 +1879,7 @@ export function WorldSchemaManager({
                                   }
                                   className="px-3 py-1 rounded text-xs font-medium bg-[var(--bg-active)] border border-[var(--gold-primary)] text-[var(--gold-bright)]"
                                 >
-                                  Зберегти
+                                  {isEn ? 'Save' : 'Зберегти'}
                                 </button>
                               </div>
                             </div>
@@ -1664,20 +1892,27 @@ export function WorldSchemaManager({
                                   </span>
                                   {item.archived && (
                                     <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--danger-bg)] border border-[var(--danger-border)] text-[var(--danger-text)]">
-                                      Архів
+                                      {isEn ? 'Archived' : 'Архів'}
                                     </span>
                                   )}
-                                  <span className="text-[11px] font-code text-[var(--text-muted)] opacity-80">
-                                    {item.code}
-                                  </span>
+                                  {showTechnicalDetails && (
+                                    <span className="text-[11px] font-code text-[var(--text-muted)] opacity-80">
+                                      {item.code}
+                                    </span>
+                                  )}
                                   <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                                    · {usage}{' '}
-                                    {pluralizeUk(
-                                      usage,
-                                      'сутність',
-                                      'сутності',
-                                      'сутностей'
-                                    )}
+                                    {showTechnicalDetails ? '· ' : ''}
+                                    {usage}{' '}
+                                    {isEn
+                                      ? usage === 1
+                                        ? 'entity'
+                                        : 'entities'
+                                      : pluralizeUk(
+                                          usage,
+                                          'сутність',
+                                          'сутності',
+                                          'сутностей'
+                                        )}
                                   </span>
                                 </div>
                                 {item.description && (
@@ -1695,7 +1930,7 @@ export function WorldSchemaManager({
                                     setEditingRegName(item.name);
                                     setEditingRegDesc(item.description);
                                   }}
-                                  title="Редагувати"
+                                  title={isEn ? 'Edit' : 'Редагувати'}
                                   className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
@@ -1707,8 +1942,12 @@ export function WorldSchemaManager({
                                   }
                                   title={
                                     item.archived
-                                      ? 'Відновити'
-                                      : 'Архівувати (сховати для нових сутностей)'
+                                      ? isEn
+                                        ? 'Restore'
+                                        : 'Відновити'
+                                      : isEn
+                                        ? 'Archive (hide for new entities)'
+                                        : 'Архівувати (сховати для нових сутностей)'
                                   }
                                   className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)]"
                                 >
@@ -1726,7 +1965,11 @@ export function WorldSchemaManager({
                                       item,
                                     })
                                   }
-                                  title="Видалити з довідника"
+                                  title={
+                                    isEn
+                                      ? 'Delete from registry'
+                                      : 'Видалити з довідника'
+                                  }
                                   className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)]"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1748,20 +1991,30 @@ export function WorldSchemaManager({
       {/* Confirm Registry Item Deletion */}
       <ConfirmModal
         open={Boolean(deleteRegistryTarget)}
-        title="Видалити запис із довідника?"
+        title={
+          isEn
+            ? 'Delete entry from registry?'
+            : 'Видалити запис із довідника?'
+        }
         description={
           deleteRegistryTarget
             ? deleteTargetUsage > 0
-              ? `Запис «${deleteRegistryTarget.item.name}» використовується у ${deleteTargetUsage} ${pluralizeUk(
-                  deleteTargetUsage,
-                  'сутності',
-                  'сутностях',
-                  'сутностях'
-                )}. Після видалення посилання в цих сутностях буде очищено (або ви можете скористатися архівуванням). Продовжити видалення?`
-              : `Ви впевнені, що хочете остаточно видалити «${deleteRegistryTarget.item.name}» із довідника?`
+              ? isEn
+                ? `Entry "${deleteRegistryTarget.item.name}" is used in ${deleteTargetUsage} ${
+                    deleteTargetUsage === 1 ? 'entity' : 'entities'
+                  }. Deleting it will clear the reference in those entities (or you can archive it instead). Proceed with deletion?`
+                : `Запис «${deleteRegistryTarget.item.name}» використовується у ${deleteTargetUsage} ${pluralizeUk(
+                    deleteTargetUsage,
+                    'сутності',
+                    'сутностях',
+                    'сутностях'
+                  )}. Після видалення посилання в цих сутностях буде очищено (або ви можете скористатися архівуванням). Продовжити видалення?`
+              : isEn
+                ? `Are you sure you want to permanently delete "${deleteRegistryTarget.item.name}" from the registry?`
+                : `Ви впевнені, що хочете остаточно видалити «${deleteRegistryTarget.item.name}» із довідника?`
             : ''
         }
-        confirmLabel="Видалити"
+        confirmLabel={isEn ? 'Delete' : 'Видалити'}
         danger
         onCancel={() => setDeleteRegistryTarget(null)}
         onConfirm={() => {

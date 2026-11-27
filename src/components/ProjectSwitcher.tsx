@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Plus, Upload, Check } from 'lucide-react';
 import type { BookProject } from '../types/models';
+import { useI18n } from '../i18n/I18nContext';
 
 interface ProjectSwitcherProps {
   projects: BookProject[];
@@ -19,6 +20,7 @@ export function ProjectSwitcher({
   onRestoreJson,
   variant = 'sidebar',
 }: ProjectSwitcherProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -53,7 +55,7 @@ export function ProjectSwitcher({
           aria-expanded={open}
           aria-haspopup="listbox"
         >
-          <span>Проєкти</span>
+          <span>{t('switcher.projects')}</span>
           <ChevronDown
             className={`w-3.5 h-3.5 transition-transform duration-150 ${
               open ? 'rotate-180' : ''
@@ -67,10 +69,10 @@ export function ProjectSwitcher({
           className="inline-flex items-center gap-2 font-display text-xl font-semibold text-[var(--text-primary)] hover:text-[var(--gold-primary)] transition-colors max-w-[280px]"
           aria-expanded={open}
           aria-haspopup="listbox"
-          title={activeProject?.title ?? 'Оберіть проєкт'}
+          title={activeProject?.title ?? t('switcher.selectProject')}
         >
           <span className="truncate">
-            {activeProject?.title ?? 'Без назви'}
+            {activeProject?.title ?? t('switcher.untitled')}
           </span>
           <ChevronDown
             className={`w-4 h-4 shrink-0 text-[var(--gold-primary)] transition-transform duration-150 ${
@@ -86,7 +88,7 @@ export function ProjectSwitcher({
           className="absolute left-0 top-full mt-2 z-50 w-72 rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--gold-border)] shadow-2xl py-1.5"
         >
           <div className="px-3 py-1.5 text-[11px] font-medium text-[var(--text-muted)] border-b border-[var(--gold-divider)]">
-            Ваші книги ({projects.length})
+            {t('switcher.yourBooks', { count: projects.length })}
           </div>
           <div className="max-h-56 overflow-y-auto py-1">
             {projects.map((proj) => {
@@ -123,7 +125,7 @@ export function ProjectSwitcher({
               className="w-full flex items-center gap-2 px-2.5 py-2 rounded text-xs font-medium text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Створити нову книгу</span>
+              <span>{t('switcher.createNewBook')}</span>
             </button>
             <button
               type="button"
@@ -134,7 +136,7 @@ export function ProjectSwitcher({
               className="w-full flex items-center gap-2 px-2.5 py-2 rounded text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Відновити з JSON</span>
+              <span>{t('switcher.restoreFromJson')}</span>
             </button>
           </div>
         </div>

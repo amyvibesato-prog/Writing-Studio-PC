@@ -29,6 +29,11 @@ import {
   formatNumberUk,
   formatTimeShortUk,
 } from '../utils/textMetrics';
+import {
+  getLocalizedFieldLabel,
+  getLocalizedRelationTypeDefLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 
 interface AiReportsPanelProps {
   aiImports: AiImportSession[];
@@ -38,6 +43,7 @@ interface AiReportsPanelProps {
   worldSchema: WorldSchema;
   onOpenChapter: (chapterId: string) => void;
   onOpenEntity: (entityId: string) => void;
+  showTechnicalDetails?: boolean;
 }
 
 type ReportsSubTab =
@@ -80,10 +86,46 @@ const FACT_TYPE_BADGE_CLASSES: Record<AiFactType, string> = {
   SUPPLEMENT: 'border-[#D49B4B]/45 bg-[#D49B4B]/12 text-[#DDA95F]',
 };
 
+const SEVERITY_LABELS_EN: Record<
+  NonNullable<AiContradictionReport['severity']>,
+  string
+> = {
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+};
+
 const SESSION_STATUS_LABELS: Record<AiImportSession['status'], string> = {
   VALIDATED: 'Активний',
   ROLLED_BACK: 'Відкочено',
   REJECTED_PACKAGE: 'Відхилений пакет',
+};
+
+const SESSION_STATUS_LABELS_EN: Record<AiImportSession['status'], string> = {
+  VALIDATED: 'Active',
+  ROLLED_BACK: 'Rolled back',
+  REJECTED_PACKAGE: 'Rejected package',
+};
+
+const AI_FACT_TYPE_LABELS_EN: Record<AiFactType, string> = {
+  DIRECT_FACT: 'Direct fact',
+  INFERENCE: 'Inference',
+  SUPPLEMENT: 'Supplement',
+};
+
+const AI_OPERATION_TYPE_LABELS_EN: Record<AiProposal['type'], string> = {
+  CREATE_ENTITY: 'New entity',
+  UPDATE_ENTITY_FIELD: 'Field update',
+  CREATE_RELATION: 'New relationship',
+  UPDATE_RELATION: 'Relationship update',
+};
+
+const AI_PROPOSAL_STATUS_LABELS_EN: Record<AiProposal['status'], string> = {
+  PENDING: 'Pending review',
+  ACCEPTED: 'Accepted',
+  EDITED_ACCEPTED: 'Edited & accepted',
+  REJECTED: 'Rejected',
+  POSTPONED: 'Postponed',
 };
 
 export function AiReportsPanel({
@@ -94,7 +136,10 @@ export function AiReportsPanel({
   worldSchema,
   onOpenChapter,
   onOpenEntity,
+  showTechnicalDetails = false,
 }: AiReportsPanelProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [subTab, setSubTab] = useState<ReportsSubTab>('contradictions');
 
   // Sub-tab 1: Contradictions filters
@@ -154,23 +199,27 @@ export function AiReportsPanel({
 
   const sessionOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: 'ALL', label: 'Усі сеанси' },
+      { value: 'ALL', label: isEn ? 'All sessions' : 'Усі сеанси' },
       ...comparableSessions.map((s) => ({
         value: s.import_id,
-        label: `${s.import_id} (${formatDateShortUk(s.imported_at)}, ${formatTimeShortUk(s.imported_at)})`,
+        label: showTechnicalDetails
+          ? `${s.import_id} (${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)})`
+          : isEn
+          ? `Session from ${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)}`
+          : `Сеанс від ${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)}`,
       })),
     ],
-    [comparableSessions]
+    [comparableSessions, showTechnicalDetails, isEn, lang]
   );
 
   const severityOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: 'ALL', label: 'Усі рівні' },
-      { value: 'high', label: 'Висока' },
-      { value: 'medium', label: 'Середня' },
-      { value: 'low', label: 'Низька' },
+      { value: 'ALL', label: isEn ? 'All levels' : 'Усі рівні' },
+      { value: 'high', label: isEn ? 'High' : 'Висока' },
+      { value: 'medium', label: isEn ? 'Medium' : 'Середня' },
+      { value: 'low', label: isEn ? 'Low' : 'Низька' },
     ],
-    []
+    [isEn]
   );
 
   // Aggregate contradictions across sessions
@@ -251,23 +300,63 @@ export function AiReportsPanel({
 
   const factsStatusOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: 'ALL', label: `Усі рішення (${proposalCounts.total})` },
-      { value: 'ACCEPTED', label: `Прийняті (${proposalCounts.accepted})` },
-      { value: 'REJECTED', label: `Відхилені (${proposalCounts.rejected})` },
-      { value: 'POSTPONED', label: `Відкладені (${proposalCounts.postponed})` },
-      { value: 'PENDING', label: `На розгляді (${proposalCounts.pending})` },
+      {
+        value: 'ALL',
+        label: isEn
+          ? `All decisions (${proposalCounts.total})`
+          : `Усі рішення (${proposalCounts.total})`,
+      },
+      {
+        value: 'ACCEPTED',
+        label: isEn
+          ? `Accepted (${proposalCounts.accepted})`
+          : `Прийняті (${proposalCounts.accepted})`,
+      },
+      {
+        value: 'REJECTED',
+        label: isEn
+          ? `Rejected (${proposalCounts.rejected})`
+          : `Відхилені (${proposalCounts.rejected})`,
+      },
+      {
+        value: 'POSTPONED',
+        label: isEn
+          ? `Postponed (${proposalCounts.postponed})`
+          : `Відкладені (${proposalCounts.postponed})`,
+      },
+      {
+        value: 'PENDING',
+        label: isEn
+          ? `Pending review (${proposalCounts.pending})`
+          : `На розгляді (${proposalCounts.pending})`,
+      },
     ],
-    [proposalCounts]
+    [proposalCounts, isEn]
   );
 
   const factsTypeOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: 'ALL', label: 'Усі типи фактів' },
-      { value: 'DIRECT_FACT', label: AI_FACT_TYPE_LABELS.DIRECT_FACT },
-      { value: 'INFERENCE', label: AI_FACT_TYPE_LABELS.INFERENCE },
-      { value: 'SUPPLEMENT', label: AI_FACT_TYPE_LABELS.SUPPLEMENT },
+      { value: 'ALL', label: isEn ? 'All fact types' : 'Усі типи фактів' },
+      {
+        value: 'DIRECT_FACT',
+        label: isEn
+          ? AI_FACT_TYPE_LABELS_EN.DIRECT_FACT
+          : AI_FACT_TYPE_LABELS.DIRECT_FACT,
+      },
+      {
+        value: 'INFERENCE',
+        label: isEn
+          ? AI_FACT_TYPE_LABELS_EN.INFERENCE
+          : AI_FACT_TYPE_LABELS.INFERENCE,
+      },
+      {
+        value: 'SUPPLEMENT',
+        label: isEn
+          ? AI_FACT_TYPE_LABELS_EN.SUPPLEMENT
+          : AI_FACT_TYPE_LABELS.SUPPLEMENT,
+      },
     ],
-    []
+    [isEn]
   );
 
   const filteredFacts = useMemo(() => {
@@ -303,9 +392,13 @@ export function AiReportsPanel({
     () =>
       comparableSessions.map((s) => ({
         value: s.import_id,
-        label: `${s.import_id} (${formatDateShortUk(s.imported_at)}, ${formatTimeShortUk(s.imported_at)})`,
+        label: showTechnicalDetails
+          ? `${s.import_id} (${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)})`
+          : isEn
+          ? `Session from ${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)}`
+          : `Сеанс від ${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)}`,
       })),
-    [comparableSessions]
+    [comparableSessions, showTechnicalDetails, isEn, lang]
   );
 
   const sessionA = useMemo(
@@ -328,30 +421,42 @@ export function AiReportsPanel({
   const renderProposalValueSummary = (prop: AiProposal): string => {
     if (prop.type === 'CREATE_ENTITY') {
       const catCode = String(prop.payload.categoryCode ?? '');
-      const catLabel = getCategoryLabel(catCode, worldSchema);
+      const catLabel = getCategoryLabel(catCode, worldSchema, lang);
       const summary = String(prop.payload.summary ?? '').trim();
       return summary
         ? `${catLabel}: ${summary}`
+        : isEn
+        ? `Create entity in category "${catLabel}"`
         : `Створення сутності в категорії «${catLabel}»`;
     }
     if (prop.type === 'CREATE_RELATION') {
       const relCode = String(prop.payload.relationTypeCode ?? '');
+      const relDef = getRelationTypeDef(relCode, worldSchema);
       const relLabel =
         String(prop.payload.labelOverride || '').trim() ||
-        getRelationTypeDef(relCode, worldSchema)?.label ||
+        (relDef ? getLocalizedRelationTypeDefLabel(relDef, lang) : '') ||
         relCode;
       const desc = String(prop.payload.description ?? '').trim();
-      return desc ? `${relLabel} — ${desc}` : `Зв’язок типу «${relLabel}»`;
+      return desc
+        ? `${relLabel} — ${desc}`
+        : isEn
+        ? `Relationship of type "${relLabel}"`
+        : `Зв’язок типу «${relLabel}»`;
     }
     const val =
       prop.status === 'EDITED_ACCEPTED' && prop.appliedValue !== undefined
         ? prop.appliedValue
         : prop.proposedValue;
-    return formatChangelogValue(prop.fieldKey ?? 'summary', val, {
-      schema: worldSchema,
-      entities: worldEntities,
-      chaptersMeta,
-    });
+    return formatChangelogValue(
+      prop.fieldKey ?? 'summary',
+      val,
+      {
+        schema: worldSchema,
+        entities: worldEntities,
+        chaptersMeta,
+      },
+      lang
+    );
   };
 
   return (
@@ -360,16 +465,18 @@ export function AiReportsPanel({
       <OrnateCard contentClassName="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-            Центр звітів AI-аналізу
+            {isEn ? 'AI Analysis Reports Center' : 'Центр звітів AI-аналізу'}
           </h2>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            Зведений огляд помічених суперечностей, уточнювальних питань, журналу рішень щодо фактів та порівняння сеансів.
+            {isEn
+              ? 'Consolidated overview of flagged contradictions, clarifying questions, fact decision logs, and session comparisons.'
+              : 'Зведений огляд помічених суперечностей, уточнювальних питань, журналу рішень щодо фактів та порівняння сеансів.'}
           </p>
         </div>
 
         <div
           role="tablist"
-          aria-label="Підрозділи Центру звітів"
+          aria-label={isEn ? 'Reports Center subsections' : 'Підрозділи Центру звітів'}
           className="inline-flex flex-wrap sm:flex-nowrap min-h-10 p-1 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] gap-1 self-start lg:self-auto"
         >
           <button
@@ -383,7 +490,7 @@ export function AiReportsPanel({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
-            <span>Суперечності</span>
+            <span>{isEn ? 'Contradictions' : 'Суперечності'}</span>
             <span className="text-[11px] text-[var(--gold-primary)] tabular-nums">
               ({allContradictions.length})
             </span>
@@ -400,7 +507,7 @@ export function AiReportsPanel({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
-            <span>Питання до автора</span>
+            <span>{isEn ? 'Author Questions' : 'Питання до автора'}</span>
             <span className="text-[11px] text-[var(--gold-primary)] tabular-nums">
               ({allQuestions.length})
             </span>
@@ -417,7 +524,7 @@ export function AiReportsPanel({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
-            <span>Факти та відхилені</span>
+            <span>{isEn ? 'Facts & Rejected' : 'Факти та відхилені'}</span>
             <span className="text-[11px] text-[var(--gold-primary)] tabular-nums">
               ({aiProposals.length})
             </span>
@@ -434,7 +541,7 @@ export function AiReportsPanel({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
-            <span>Порівняння сеансів</span>
+            <span>{isEn ? 'Session Comparison' : 'Порівняння сеансів'}</span>
           </button>
         </div>
       </OrnateCard>
@@ -446,14 +553,20 @@ export function AiReportsPanel({
         <div className="space-y-4">
           <OrnateCard contentClassName="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-[var(--text-secondary)]">
-              Потенційні розбіжності між розділами рукопису та енциклопедією світу, зафіксовані у відповідях ШІ.
+              {isEn
+                ? 'Potential inconsistencies between manuscript chapters and the world encyclopedia flagged in AI responses.'
+                : 'Потенційні розбіжності між розділами рукопису та енциклопедією світу, зафіксовані у відповідях ШІ.'}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full sm:w-auto sm:min-w-[420px]">
               <CustomSelect
                 options={sessionOptions}
                 value={contraSessionFilter}
                 onChange={setContraSessionFilter}
-                ariaLabel="Фільтр суперечностей за сеансом"
+                ariaLabel={
+                  isEn
+                    ? 'Filter contradictions by session'
+                    : 'Фільтр суперечностей за сеансом'
+                }
               />
               <CustomSelect
                 options={severityOptions}
@@ -461,7 +574,11 @@ export function AiReportsPanel({
                 onChange={(val) =>
                   setContraSeverityFilter(val as SeverityFilter)
                 }
-                ariaLabel="Фільтр суперечностей за рівнем важливості"
+                ariaLabel={
+                  isEn
+                    ? 'Filter contradictions by severity'
+                    : 'Фільтр суперечностей за рівнем важливості'
+                }
               />
             </div>
           </OrnateCard>
@@ -470,11 +587,15 @@ export function AiReportsPanel({
             <OrnateCard contentClassName="p-8 text-center">
               <AlertTriangle className="w-8 h-8 text-[var(--gold-primary)]/75 mx-auto mb-2.5" />
               <div className="font-display text-xl font-semibold text-[var(--text-primary)]">
-                Суперечностей не знайдено
+                {isEn ? 'No contradictions found' : 'Суперечностей не знайдено'}
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto">
                 {allContradictions.length === 0
-                  ? 'У завантажених сеансах імпорту ШІ ще немає зафіксованих суперечностей.'
+                  ? isEn
+                    ? 'No contradictions have been recorded in imported AI sessions yet.'
+                    : 'У завантажених сеансах імпорту ШІ ще немає зафіксованих суперечностей.'
+                  : isEn
+                  ? 'No contradiction matches the selected session or severity filters.'
                   : 'Жодна суперечність не відповідає вибраним фільтрам сеансу або важливості.'}
               </p>
             </OrnateCard>
@@ -499,7 +620,8 @@ export function AiReportsPanel({
                         <span
                           className={`text-[11px] font-medium px-2.5 py-0.5 rounded border ${SEVERITY_BADGE_CLASSES[sev]}`}
                         >
-                          Важливість: {SEVERITY_LABELS[sev]}
+                          {isEn ? 'Severity' : 'Важливість'}:{' '}
+                          {isEn ? SEVERITY_LABELS_EN[sev] : SEVERITY_LABELS[sev]}
                         </span>
                         <h3 className="font-display text-xl font-semibold text-[var(--text-primary)]">
                           {item.title}
@@ -507,12 +629,22 @@ export function AiReportsPanel({
                       </div>
 
                       <div className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
-                        Сеанс{' '}
-                        <code className="font-code text-[var(--text-secondary)]">
-                          {session.import_id}
-                        </code>{' '}
-                        · {formatDateShortUk(session.imported_at)},{' '}
-                        {formatTimeShortUk(session.imported_at)}
+                        {showTechnicalDetails ? (
+                          <>
+                            {isEn ? 'Session' : 'Сеанс'}{' '}
+                            <code className="font-code text-[var(--text-secondary)]">
+                              {session.import_id}
+                            </code>{' '}
+                            · {formatDateShortUk(session.imported_at, lang)},{' '}
+                            {formatTimeShortUk(session.imported_at, lang)}
+                          </>
+                        ) : (
+                          <>
+                            {isEn ? 'Session from' : 'Сеанс від'}{' '}
+                            {formatDateShortUk(session.imported_at, lang)},{' '}
+                            {formatTimeShortUk(session.imported_at, lang)}
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -529,7 +661,9 @@ export function AiReportsPanel({
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--gold-primary)] font-medium transition-colors"
                           >
                             <BookOpen className="w-3.5 h-3.5" />
-                            <span>Розділ: {chapter.title}</span>
+                            <span>
+                              {isEn ? 'Chapter' : 'Розділ'}: {chapter.title}
+                            </span>
                           </button>
                         )}
 
@@ -539,11 +673,15 @@ export function AiReportsPanel({
                             type="button"
                             onClick={() => onOpenEntity(ent.id)}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-border)] text-[var(--text-primary)] transition-colors"
-                            title="Відкрити сутність у Світі"
+                            title={
+                              isEn
+                                ? 'Open entity in World'
+                                : 'Відкрити сутність у Світі'
+                            }
                           >
                             <span>{ent.name}</span>
                             <span className="text-[11px] text-[var(--text-muted)]">
-                              ({getCategoryLabel(ent.categoryCode, worldSchema)})
+                              ({getCategoryLabel(ent.categoryCode, worldSchema, lang)})
                             </span>
                           </button>
                         ))}
@@ -564,14 +702,20 @@ export function AiReportsPanel({
         <div className="space-y-4">
           <OrnateCard contentClassName="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-[var(--text-secondary)]">
-              Уточнювальні запитання від ШІ щодо неоднозначних деталей сюжету, хронології або зв’язків.
+              {isEn
+                ? 'Clarifying questions from AI regarding ambiguous plot details, timeline, or relationships.'
+                : 'Уточнювальні запитання від ШІ щодо неоднозначних деталей сюжету, хронології або зв’язків.'}
             </div>
             <div className="w-full sm:w-72">
               <CustomSelect
                 options={sessionOptions}
                 value={questionSessionFilter}
                 onChange={setQuestionSessionFilter}
-                ariaLabel="Фільтр питань за сеансом"
+                ariaLabel={
+                  isEn
+                    ? 'Filter questions by session'
+                    : 'Фільтр питань за сеансом'
+                }
               />
             </div>
           </OrnateCard>
@@ -580,11 +724,15 @@ export function AiReportsPanel({
             <OrnateCard contentClassName="p-8 text-center">
               <HelpCircle className="w-8 h-8 text-[var(--gold-primary)]/75 mx-auto mb-2.5" />
               <div className="font-display text-xl font-semibold text-[var(--text-primary)]">
-                Питань до автора немає
+                {isEn ? 'No author questions' : 'Питань до автора немає'}
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto">
                 {allQuestions.length === 0
-                  ? 'У жодному сеансі імпорту ШІ ще не надходило уточнювальних запитань.'
+                  ? isEn
+                    ? 'No clarifying questions have been received in any AI import session yet.'
+                    : 'У жодному сеансі імпорту ШІ ще не надходило уточнювальних запитань.'
+                  : isEn
+                  ? 'There are no questions in the selected import session.'
                   : 'У вибраному сеансі імпорту запитань немає.'}
               </p>
             </OrnateCard>
@@ -602,15 +750,27 @@ export function AiReportsPanel({
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gold-primary)]">
                         <HelpCircle className="w-4 h-4 shrink-0" />
-                        <span>Запитання #{idx + 1}</span>
+                        <span>
+                          {isEn ? `Question #${idx + 1}` : `Запитання #${idx + 1}`}
+                        </span>
                       </span>
                       <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                        Сеанс{' '}
-                        <code className="font-code text-[var(--text-secondary)]">
-                          {session.import_id}
-                        </code>{' '}
-                        · {formatDateShortUk(session.imported_at)},{' '}
-                        {formatTimeShortUk(session.imported_at)}
+                        {showTechnicalDetails ? (
+                          <>
+                            {isEn ? 'Session' : 'Сеанс'}{' '}
+                            <code className="font-code text-[var(--text-secondary)]">
+                              {session.import_id}
+                            </code>{' '}
+                            · {formatDateShortUk(session.imported_at, lang)},{' '}
+                            {formatTimeShortUk(session.imported_at, lang)}
+                          </>
+                        ) : (
+                          <>
+                            {isEn ? 'Session from' : 'Сеанс від'}{' '}
+                            {formatDateShortUk(session.imported_at, lang)},{' '}
+                            {formatTimeShortUk(session.imported_at, lang)}
+                          </>
+                        )}
                       </span>
                     </div>
 
@@ -632,7 +792,9 @@ export function AiReportsPanel({
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs text-[var(--gold-primary)] font-medium transition-colors"
                         >
                           <BookOpen className="w-3.5 h-3.5" />
-                          <span>Розділ: {chapter.title}</span>
+                          <span>
+                            {isEn ? 'Chapter' : 'Розділ'}: {chapter.title}
+                          </span>
                         </button>
                       </div>
                     )}
@@ -653,27 +815,35 @@ export function AiReportsPanel({
           <OrnateCard contentClassName="p-5 space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-                <div className="text-[var(--text-muted)]">Прийнято</div>
+                <div className="text-[var(--text-muted)]">
+                  {isEn ? 'Accepted' : 'Прийнято'}
+                </div>
                 <div className="text-lg font-semibold text-emerald-400 tabular-nums mt-0.5">
-                  {formatNumberUk(proposalCounts.accepted)}
+                  {formatNumberUk(proposalCounts.accepted, lang)}
                 </div>
               </div>
               <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-                <div className="text-[var(--text-muted)]">Відхилено</div>
+                <div className="text-[var(--text-muted)]">
+                  {isEn ? 'Rejected' : 'Відхилено'}
+                </div>
                 <div className="text-lg font-semibold text-[var(--danger-text)] tabular-nums mt-0.5">
-                  {formatNumberUk(proposalCounts.rejected)}
+                  {formatNumberUk(proposalCounts.rejected, lang)}
                 </div>
               </div>
               <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-                <div className="text-[var(--text-muted)]">Відкладено</div>
+                <div className="text-[var(--text-muted)]">
+                  {isEn ? 'Postponed' : 'Відкладено'}
+                </div>
                 <div className="text-lg font-semibold text-[var(--text-secondary)] tabular-nums mt-0.5">
-                  {formatNumberUk(proposalCounts.postponed)}
+                  {formatNumberUk(proposalCounts.postponed, lang)}
                 </div>
               </div>
               <div className="p-3 rounded-md border border-[var(--gold-border)] bg-[var(--bg-active)]">
-                <div className="text-[var(--gold-primary)]">На розгляді</div>
+                <div className="text-[var(--gold-primary)]">
+                  {isEn ? 'Pending review' : 'На розгляді'}
+                </div>
                 <div className="text-lg font-semibold text-[var(--gold-primary)] tabular-nums mt-0.5">
-                  {formatNumberUk(proposalCounts.pending)}
+                  {formatNumberUk(proposalCounts.pending, lang)}
                 </div>
               </div>
             </div>
@@ -685,19 +855,29 @@ export function AiReportsPanel({
                 onChange={(val) =>
                   setFactsStatusFilter(val as FactsStatusFilter)
                 }
-                ariaLabel="Фільтр за рішенням автора"
+                ariaLabel={
+                  isEn
+                    ? 'Filter by author decision'
+                    : 'Фільтр за рішенням автора'
+                }
               />
               <CustomSelect
                 options={factsTypeOptions}
                 value={factsTypeFilter}
                 onChange={(val) => setFactsTypeFilter(val as FactsTypeFilter)}
-                ariaLabel="Фільтр за типом факту"
+                ariaLabel={
+                  isEn ? 'Filter by fact type' : 'Фільтр за типом факту'
+                }
               />
               <CustomSelect
                 options={sessionOptions}
                 value={factsSessionFilter}
                 onChange={setFactsSessionFilter}
-                ariaLabel="Фільтр за сеансом імпорту"
+                ariaLabel={
+                  isEn
+                    ? 'Filter by import session'
+                    : 'Фільтр за сеансом імпорту'
+                }
               />
             </div>
           </OrnateCard>
@@ -706,11 +886,17 @@ export function AiReportsPanel({
             <OrnateCard contentClassName="p-8 text-center">
               <CheckCircle2 className="w-8 h-8 text-[var(--gold-primary)]/75 mx-auto mb-2.5" />
               <div className="font-display text-xl font-semibold text-[var(--text-primary)]">
-                Записів за вибраними фільтрами немає
+                {isEn
+                  ? 'No records match the selected filters'
+                  : 'Записів за вибраними фільтрами немає'}
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto">
                 {aiProposals.length === 0
-                  ? 'Журнал фактів і рішень порожній. Імпортуйте пакет відповіді ШІ у вкладці «Імпорт».'
+                  ? isEn
+                    ? 'The facts and decisions log is empty. Import an AI response package in the "Import" tab.'
+                    : 'Журнал фактів і рішень порожній. Імпортуйте пакет відповіді ШІ у вкладці «Імпорт».'
+                  : isEn
+                  ? 'Change the filter parameters to view other operations.'
                   : 'Змініть параметри фільтрації, щоб переглянути інші операції.'}
               </p>
             </OrnateCard>
@@ -748,37 +934,49 @@ export function AiReportsPanel({
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[11px] font-medium px-2.5 py-0.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] text-[var(--text-primary)]">
-                            {AI_OPERATION_TYPE_LABELS[prop.type]}
+                            {isEn
+                              ? AI_OPERATION_TYPE_LABELS_EN[prop.type]
+                              : AI_OPERATION_TYPE_LABELS[prop.type]}
                           </span>
                           <span
                             className={`text-[11px] font-medium px-2.5 py-0.5 rounded border ${
                               FACT_TYPE_BADGE_CLASSES[prop.factType]
                             }`}
                           >
-                            {AI_FACT_TYPE_LABELS[prop.factType]}
+                            {isEn
+                              ? AI_FACT_TYPE_LABELS_EN[prop.factType]
+                              : AI_FACT_TYPE_LABELS[prop.factType]}
                           </span>
                           <span
                             className={`text-[11px] font-medium px-2.5 py-0.5 rounded border ${statusBadgeClass}`}
                           >
-                            {AI_PROPOSAL_STATUS_LABELS[prop.status]}
+                            {isEn
+                              ? AI_PROPOSAL_STATUS_LABELS_EN[prop.status]
+                              : AI_PROPOSAL_STATUS_LABELS[prop.status]}
                           </span>
                         </div>
 
                         <h4 className="font-display text-xl font-semibold text-[var(--text-primary)]">
                           {prop.targetLabel}
-                          {prop.fieldLabel ? (
+                          {prop.fieldLabel || prop.fieldKey ? (
                             <span className="text-base font-normal text-[var(--gold-primary)]">
                               {' '}
-                              · {prop.fieldLabel}
+                              ·{' '}
+                              {getLocalizedFieldLabel(
+                                prop.fieldKey ?? '',
+                                prop.fieldLabel ?? prop.fieldKey ?? '',
+                                lang
+                              )}
                             </span>
                           ) : null}
                         </h4>
                       </div>
 
                       <div className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
-                        Сеанс <code className="font-code">{prop.importId}</code>
+                        {isEn ? 'Session' : 'Сеанс'}{' '}
+                        <code className="font-code">{prop.importId}</code>
                         {prop.decidedAt
-                          ? ` · ${formatDateShortUk(prop.decidedAt)}, ${formatTimeShortUk(prop.decidedAt)}`
+                          ? ` · ${formatDateShortUk(prop.decidedAt, lang)}, ${formatTimeShortUk(prop.decidedAt, lang)}`
                           : ''}
                       </div>
                     </div>
@@ -786,9 +984,15 @@ export function AiReportsPanel({
                     <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] text-xs space-y-1.5">
                       <div className="text-[var(--text-muted)]">
                         {prop.status === 'EDITED_ACCEPTED'
-                          ? 'Застосоване значення (відредаговано автором):'
+                          ? isEn
+                            ? 'Applied value (edited by author):'
+                            : 'Застосоване значення (відредаговано автором):'
                           : prop.status === 'ACCEPTED'
-                          ? 'Застосоване значення:'
+                          ? isEn
+                            ? 'Applied value:'
+                            : 'Застосоване значення:'
+                          : isEn
+                          ? 'Proposed value:'
                           : 'Запропоноване значення:'}
                       </div>
                       <div className="text-[var(--text-primary)] whitespace-pre-wrap break-words leading-relaxed">
@@ -798,7 +1002,7 @@ export function AiReportsPanel({
 
                     <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
                       <span className="text-[var(--text-muted)]">
-                        Обґрунтування ШІ:{' '}
+                        {isEn ? 'AI reasoning: ' : 'Обґрунтування ШІ: '}
                       </span>
                       {prop.reason}
                     </div>
@@ -812,7 +1016,9 @@ export function AiReportsPanel({
 
                     {prop.status === 'REJECTED' && prop.rejectionNote && (
                       <div className="p-2.5 rounded border border-[var(--danger-border)]/70 bg-[var(--danger-bg)]/40 text-xs text-[var(--danger-text)]">
-                        Причина відхилення автором: {prop.rejectionNote}
+                        {isEn
+                          ? `Author rejection reason: ${prop.rejectionNote}`
+                          : `Причина відхилення автором: ${prop.rejectionNote}`}
                       </div>
                     )}
 
@@ -825,7 +1031,9 @@ export function AiReportsPanel({
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--gold-primary)] font-medium transition-colors"
                           >
                             <BookOpen className="w-3.5 h-3.5" />
-                            <span>Розділ: {chapter.title}</span>
+                            <span>
+                              {isEn ? 'Chapter' : 'Розділ'}: {chapter.title}
+                            </span>
                           </button>
                         )}
                         {linkedEntity && (
@@ -834,7 +1042,9 @@ export function AiReportsPanel({
                             onClick={() => onOpenEntity(linkedEntity.id)}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-border)] text-[var(--text-primary)] transition-colors"
                           >
-                            <span>Сутність: {linkedEntity.name}</span>
+                            <span>
+                              {isEn ? 'Entity' : 'Сутність'}: {linkedEntity.name}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -856,14 +1066,29 @@ export function AiReportsPanel({
             <OrnateCard contentClassName="p-9 text-center space-y-2.5">
               <FileBarChart2 className="w-9 h-9 text-[var(--gold-primary)]/80 mx-auto" />
               <div className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                Недостатньо сеансів для порівняння
+                {isEn
+                  ? 'Not enough sessions for comparison'
+                  : 'Недостатньо сеансів для порівняння'}
               </div>
               <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
-                Для порівняння результатів AI-аналізу потрібно щонайменше 2 перевірені сеанси імпорту (наразі доступно:{' '}
-                <strong className="text-[var(--gold-primary)]">
-                  {comparableSessions.length}
-                </strong>
-                ).
+                {isEn ? (
+                  <>
+                    At least 2 validated import sessions are required to compare
+                    AI analysis results (currently available:{' '}
+                    <strong className="text-[var(--gold-primary)]">
+                      {comparableSessions.length}
+                    </strong>
+                    ).
+                  </>
+                ) : (
+                  <>
+                    Для порівняння результатів AI-аналізу потрібно щонайменше 2 перевірені сеанси імпорту (наразі доступно:{' '}
+                    <strong className="text-[var(--gold-primary)]">
+                      {comparableSessions.length}
+                    </strong>
+                    ).
+                  </>
+                )}
               </p>
             </OrnateCard>
           ) : (
@@ -872,24 +1097,28 @@ export function AiReportsPanel({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs text-[var(--text-muted)] mb-1.5">
-                      Сеанс A (базовий)
+                      {isEn ? 'Session A (baseline)' : 'Сеанс A (базовий)'}
                     </label>
                     <CustomSelect
                       options={compareSelectOptions}
                       value={sessionA?.import_id ?? ''}
                       onChange={setSessionAId}
-                      ariaLabel="Вибір Сеансу A"
+                      ariaLabel={
+                        isEn ? 'Select Session A' : 'Вибір Сеансу A'
+                      }
                     />
                   </div>
                   <div>
                     <label className="block text-xs text-[var(--text-muted)] mb-1.5">
-                      Сеанс B (порівнюваний)
+                      {isEn ? 'Session B (compared)' : 'Сеанс B (порівнюваний)'}
                     </label>
                     <CustomSelect
                       options={compareSelectOptions}
                       value={sessionB?.import_id ?? ''}
                       onChange={setSessionBId}
-                      ariaLabel="Вибір Сеансу B"
+                      ariaLabel={
+                        isEn ? 'Select Session B' : 'Вибір Сеансу B'
+                      }
                     />
                   </div>
                 </div>
@@ -901,11 +1130,15 @@ export function AiReportsPanel({
                     <div className="flex items-center gap-2">
                       <ArrowLeftRight className="w-4 h-4 text-[var(--gold-primary)]" />
                       <h3 className="font-display text-xl font-semibold text-[var(--text-primary)]">
-                        Зіставлення показників сеансів
+                        {isEn
+                          ? 'Session Metrics Comparison'
+                          : 'Зіставлення показників сеансів'}
                       </h3>
                     </div>
                     <span className="text-xs text-[var(--text-muted)]">
-                      Різниця (Сеанс B відносно Сеансу A)
+                      {isEn
+                        ? 'Difference (Session B vs Session A)'
+                        : 'Різниця (Сеанс B відносно Сеансу A)'}
                     </span>
                   </div>
 
@@ -913,62 +1146,86 @@ export function AiReportsPanel({
                     <table className="w-full text-left border-collapse text-xs sm:text-sm">
                       <thead>
                         <tr className="border-b border-[var(--gold-divider)] text-[var(--text-muted)] text-xs">
-                          <th className="py-2.5 pr-4 font-medium">Показник</th>
-                          <th className="py-2.5 px-4 font-medium">
-                            Сеанс A ({sessionA.import_id})
+                          <th className="py-2.5 pr-4 font-medium">
+                            {isEn ? 'Metric' : 'Показник'}
                           </th>
                           <th className="py-2.5 px-4 font-medium">
-                            Сеанс B ({sessionB.import_id})
+                            {showTechnicalDetails
+                              ? isEn
+                                ? `Session A (${sessionA.import_id})`
+                                : `Сеанс A (${sessionA.import_id})`
+                              : isEn
+                              ? 'Session A'
+                              : 'Сеанс A'}
+                          </th>
+                          <th className="py-2.5 px-4 font-medium">
+                            {showTechnicalDetails
+                              ? isEn
+                                ? `Session B (${sessionB.import_id})`
+                                : `Сеанс B (${sessionB.import_id})`
+                              : isEn
+                              ? 'Session B'
+                              : 'Сеанс B'}
                           </th>
                           <th className="py-2.5 pl-4 font-medium text-right">
-                            Різниця (Δ)
+                            {isEn ? 'Difference (Δ)' : 'Різниця (Δ)'}
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--gold-divider)]/60">
                         <tr>
                           <td className="py-2.5 pr-4 text-[var(--text-secondary)]">
-                            Дата та час імпорту
+                            {isEn ? 'Import date & time' : 'Дата та час імпорту'}
                           </td>
                           <td className="py-2.5 px-4 tabular-nums text-[var(--text-primary)]">
-                            {formatDateShortUk(sessionA.imported_at)},{' '}
-                            {formatTimeShortUk(sessionA.imported_at)}
+                            {formatDateShortUk(sessionA.imported_at, lang)},{' '}
+                            {formatTimeShortUk(sessionA.imported_at, lang)}
                           </td>
                           <td className="py-2.5 px-4 tabular-nums text-[var(--text-primary)]">
-                            {formatDateShortUk(sessionB.imported_at)},{' '}
-                            {formatTimeShortUk(sessionB.imported_at)}
+                            {formatDateShortUk(sessionB.imported_at, lang)},{' '}
+                            {formatTimeShortUk(sessionB.imported_at, lang)}
                           </td>
                           <td className="py-2.5 pl-4 text-right text-[var(--text-muted)]">
                             —
                           </td>
                         </tr>
 
-                        <tr>
-                          <td className="py-2.5 pr-4 text-[var(--text-secondary)]">
-                            Пов’язаний export_id
-                          </td>
-                          <td className="py-2.5 px-4 font-code text-xs text-[var(--gold-primary)]">
-                            {sessionA.export_id}
-                          </td>
-                          <td className="py-2.5 px-4 font-code text-xs text-[var(--gold-primary)]">
-                            {sessionB.export_id}
-                          </td>
-                          <td className="py-2.5 pl-4 text-right text-xs text-[var(--text-muted)]">
-                            {sessionA.export_id === sessionB.export_id
-                              ? 'Той самий експорт'
-                              : 'Різні експорти'}
-                          </td>
-                        </tr>
+                        {showTechnicalDetails && (
+                          <tr>
+                            <td className="py-2.5 pr-4 text-[var(--text-secondary)]">
+                              {isEn ? 'Linked export_id' : 'Пов’язаний export_id'}
+                            </td>
+                            <td className="py-2.5 px-4 font-code text-xs text-[var(--gold-primary)]">
+                              {sessionA.export_id}
+                            </td>
+                            <td className="py-2.5 px-4 font-code text-xs text-[var(--gold-primary)]">
+                              {sessionB.export_id}
+                            </td>
+                            <td className="py-2.5 pl-4 text-right text-xs text-[var(--text-muted)]">
+                              {sessionA.export_id === sessionB.export_id
+                                ? isEn
+                                  ? 'Same export'
+                                  : 'Той самий експорт'
+                                : isEn
+                                ? 'Different exports'
+                                : 'Різні експорти'}
+                            </td>
+                          </tr>
+                        )}
 
                         <tr>
                           <td className="py-2.5 pr-4 text-[var(--text-secondary)]">
-                            Статус сеансу
+                            {isEn ? 'Session status' : 'Статус сеансу'}
                           </td>
                           <td className="py-2.5 px-4 text-[var(--text-primary)]">
-                            {SESSION_STATUS_LABELS[sessionA.status]}
+                            {isEn
+                              ? SESSION_STATUS_LABELS_EN[sessionA.status]
+                              : SESSION_STATUS_LABELS[sessionA.status]}
                           </td>
                           <td className="py-2.5 px-4 text-[var(--text-primary)]">
-                            {SESSION_STATUS_LABELS[sessionB.status]}
+                            {isEn
+                              ? SESSION_STATUS_LABELS_EN[sessionB.status]
+                              : SESSION_STATUS_LABELS[sessionB.status]}
                           </td>
                           <td className="py-2.5 pl-4 text-right text-[var(--text-muted)]">
                             —
@@ -978,47 +1235,65 @@ export function AiReportsPanel({
                         {(
                           [
                             {
-                              label: 'Усього операцій у пакеті',
+                              label: isEn
+                                ? 'Total operations in package'
+                                : 'Усього операцій у пакеті',
                               valA: sessionA.summary.total,
                               valB: sessionB.summary.total,
                             },
                             {
-                              label: 'Прийнято пропозицій',
+                              label: isEn
+                                ? 'Accepted proposals'
+                                : 'Прийнято пропозицій',
                               valA: sessionA.summary.accepted,
                               valB: sessionB.summary.accepted,
                             },
                             {
-                              label: 'Відхилено пропозицій',
+                              label: isEn
+                                ? 'Rejected proposals'
+                                : 'Відхилено пропозицій',
                               valA: sessionA.summary.rejected,
                               valB: sessionB.summary.rejected,
                             },
                             {
-                              label: 'Відкладено пропозицій',
+                              label: isEn
+                                ? 'Postponed proposals'
+                                : 'Відкладено пропозицій',
                               valA: sessionA.summary.postponed,
                               valB: sessionB.summary.postponed,
                             },
                             {
-                              label: 'На розгляді (PENDING)',
+                              label: isEn
+                                ? 'Pending review (PENDING)'
+                                : 'На розгляді (PENDING)',
                               valA: sessionA.summary.pending,
                               valB: sessionB.summary.pending,
                             },
                             {
-                              label: 'Дублікатів пропущено',
+                              label: isEn
+                                ? 'Duplicates skipped'
+                                : 'Дублікатів пропущено',
                               valA: sessionA.summary.duplicatesSkipped,
                               valB: sessionB.summary.duplicatesSkipped,
                             },
                             {
-                              label: 'Помилок валідації',
+                              label: isEn
+                                ? 'Validation errors'
+                                : 'Помилок валідації',
                               valA: sessionA.summary.invalid,
                               valB: sessionB.summary.invalid,
                             },
                             {
-                              label: 'Помічених суперечностей',
+                              label: isEn
+                                ? 'Flagged contradictions'
+                                : 'Помічених суперечностей',
                               valA: sessionA.contradictions.length,
                               valB: sessionB.contradictions.length,
                             },
                             {
-                              label: 'Питань до автора',
+                              label: isEn
+                                ? 'Author questions'
+                                : 'Питань до автора',
                               valA: sessionA.questions_for_author.length,
                               valB: sessionB.questions_for_author.length,
                             },
@@ -1027,9 +1302,9 @@ export function AiReportsPanel({
                           const delta = row.valB - row.valA;
                           const deltaText =
                             delta > 0
-                              ? `+${formatNumberUk(delta)}`
+                              ? `+${formatNumberUk(delta, lang)}`
                               : delta < 0
-                              ? formatNumberUk(delta)
+                              ? formatNumberUk(delta, lang)
                               : '0';
                           const deltaClass =
                             delta > 0
@@ -1044,10 +1319,10 @@ export function AiReportsPanel({
                                 {row.label}
                               </td>
                               <td className="py-2.5 px-4 tabular-nums text-[var(--text-primary)] font-medium">
-                                {formatNumberUk(row.valA)}
+                                {formatNumberUk(row.valA, lang)}
                               </td>
                               <td className="py-2.5 px-4 tabular-nums text-[var(--text-primary)] font-medium">
-                                {formatNumberUk(row.valB)}
+                                {formatNumberUk(row.valB, lang)}
                               </td>
                               <td
                                 className={`py-2.5 pl-4 text-right tabular-nums ${deltaClass}`}

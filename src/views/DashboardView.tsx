@@ -20,10 +20,12 @@ import {
 } from '../components/Icons';
 import { OrnateCard } from '../components/OrnateCard';
 import {
+  formatDateShortUk,
   formatNumberUk,
-  formatRelativeDateTimeUk,
+  formatTimeShortUk,
   pluralizeUk,
 } from '../utils/textMetrics';
+import { useI18n } from '../i18n/I18nContext';
 
 interface DashboardViewProps {
   project: BookProject;
@@ -60,12 +62,44 @@ export function DashboardView({
   onCreateFirstChapter,
   onOpenMdImport,
 }: DashboardViewProps) {
+  const { t } = useI18n();
   const [showAllEvents, setShowAllEvents] = useState(false);
+
+  const formatRelativeTime = (iso: string): string => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '—';
+
+    const now = new Date();
+    const timeStr = formatTimeShortUk(iso);
+
+    const isSameDay =
+      date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth() &&
+      date.getDate() === now.getDate();
+    if (isSameDay) {
+      return t('time.todayAt', { time: timeStr });
+    }
+
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const isYesterday =
+      date.getFullYear() === yesterday.getFullYear() &&
+      date.getMonth() === yesterday.getMonth() &&
+      date.getDate() === yesterday.getDate();
+    if (isYesterday) {
+      return t('time.yesterdayAt', { time: timeStr });
+    }
+
+    return `${formatDateShortUk(iso)}, ${timeStr}`;
+  };
 
   const stats = useMemo(() => {
     const partsCount = structure.parts.length;
     const chaptersCount = chaptersMeta.length;
-    const totalWords = chaptersMeta.reduce((sum, ch) => sum + (ch.wordCount || 0), 0);
+    const totalWords = chaptersMeta.reduce(
+      (sum, ch) => sum + (ch.wordCount || 0),
+      0
+    );
     return { partsCount, chaptersCount, totalWords };
   }, [structure.parts.length, chaptersMeta]);
 
@@ -91,7 +125,7 @@ export function DashboardView({
               {project.title}
             </h1>
             <p className="text-base text-[var(--text-muted)] mt-1.5">
-              Офлайн-майстерня письменника
+              {t('app.subtitle')}
               {project.author ? (
                 <span>
                   <span className="mx-2 opacity-60">·</span>
@@ -107,10 +141,10 @@ export function DashboardView({
               onClick={onToggleTheme}
               title={
                 theme === 'dark'
-                  ? 'Перемкнути на світлу тему'
-                  : 'Перемкнути на темну тему'
+                  ? t('dashboard.switchToLight')
+                  : t('dashboard.switchToDark')
               }
-              aria-label="Перемкнути тему"
+              aria-label={t('dashboard.switchThemeAria')}
               className="p-2.5 rounded-full bg-[var(--bg-surface)]/80 border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-[var(--gold-primary)] transition-colors"
             >
               {theme === 'dark' ? (
@@ -122,8 +156,8 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('settings')}
-              title="Налаштування"
-              aria-label="Відкрити налаштування"
+              title={t('dashboard.settingsTitle')}
+              aria-label={t('dashboard.openSettingsAria')}
               className="p-2.5 rounded-full bg-[var(--bg-surface)]/80 border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-[var(--gold-primary)] transition-colors"
             >
               <GearIcon className="w-4 h-4" />
@@ -133,7 +167,7 @@ export function DashboardView({
       </header>
 
       <main className="max-w-6xl mx-auto px-8 py-7 space-y-6">
-        {/* Featured Card: Останній розділ */}
+        {/* Featured Card: Останній розділ / Last Chapter */}
         <OrnateCard contentClassName="px-7 py-6">
           {lastEditedChapter ? (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
@@ -143,13 +177,15 @@ export function DashboardView({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-[var(--text-muted)] mb-1">
-                    Останній розділ
+                    {t('dashboard.lastChapter')}
                   </div>
                   <h2 className="font-display text-2xl sm:text-[26px] font-semibold tracking-wider text-[var(--text-primary)] uppercase truncate">
                     {lastEditedChapter.title}
                   </h2>
                   <div className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
-                    Змінено {formatRelativeDateTimeUk(lastEditedChapter.updatedAt)}
+                    {t('dashboard.editedTime', {
+                      time: formatRelativeTime(lastEditedChapter.updatedAt),
+                    })}
                   </div>
                 </div>
               </div>
@@ -159,7 +195,7 @@ export function DashboardView({
                 onClick={() => onContinueChapter(lastEditedChapter.id)}
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all shrink-0 whitespace-nowrap shadow-sm"
               >
-                <span>Продовжити писати</span>
+                <span>{t('dashboard.continue')}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -171,13 +207,13 @@ export function DashboardView({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-[var(--text-muted)] mb-1">
-                    Останній розділ
+                    {t('dashboard.lastChapter')}
                   </div>
                   <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                    У рукописі ще немає розділів
+                    {t('dashboard.noChaptersTitle')}
                   </h2>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    Створіть перший розділ або імпортуйте готовий текст із файлу .md
+                    {t('dashboard.noChaptersDesc')}
                   </p>
                 </div>
               </div>
@@ -189,7 +225,7 @@ export function DashboardView({
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors whitespace-nowrap"
                 >
                   <FileUp className="w-4 h-4 text-[var(--gold-primary)]" />
-                  <span>Імпорт .md</span>
+                  <span>{t('dashboard.importMdBtn')}</span>
                 </button>
                 <button
                   type="button"
@@ -197,7 +233,7 @@ export function DashboardView({
                   className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Створити розділ</span>
+                  <span>{t('dashboard.createChapterBtn')}</span>
                 </button>
               </div>
             </div>
@@ -206,7 +242,7 @@ export function DashboardView({
 
         {/* 4-Column Summary Cards Grid matching PC-Dashboard.jpg */}
         <section
-          aria-label="Зведення проєкту"
+          aria-label={t('dashboard.summaryAria')}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
           <OrnateCard
@@ -216,22 +252,32 @@ export function DashboardView({
             <QuillIcon className="w-9 h-9 text-[var(--gold-primary)] shrink-0 mt-0.5" />
             <div className="min-w-0">
               <h3 className="font-display text-2xl font-semibold text-[var(--text-primary)] leading-tight">
-                Рукопис
+                {t('nav.manuscript')}
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums leading-relaxed">
                 {stats.partsCount}{' '}
-                {pluralizeUk(stats.partsCount, 'частина', 'частини', 'частин')} ·{' '}
-                {stats.chaptersCount}{' '}
-                {pluralizeUk(stats.chaptersCount, 'розділ', 'розділи', 'розділів')}
+                {pluralizeUk(
+                  stats.partsCount,
+                  t('unit.part.one'),
+                  t('unit.part.few'),
+                  t('unit.part.many')
+                )}{' '}
+                · {stats.chaptersCount}{' '}
+                {pluralizeUk(
+                  stats.chaptersCount,
+                  t('unit.chapter.one'),
+                  t('unit.chapter.few'),
+                  t('unit.chapter.many')
+                )}
                 <br />
                 {stats.totalWords > 0
                   ? `~${formatNumberUk(stats.totalWords)} ${pluralizeUk(
                       stats.totalWords,
-                      'слово',
-                      'слова',
-                      'слів'
+                      t('unit.word.one'),
+                      t('unit.word.few'),
+                      t('unit.word.many')
                     )}`
-                  : '0 слів'}
+                  : t('dashboard.zeroWords')}
               </p>
             </div>
           </OrnateCard>
@@ -243,24 +289,24 @@ export function DashboardView({
             <ArmillaryGlobeIcon className="w-9 h-9 text-[var(--gold-primary)] shrink-0 mt-0.5" />
             <div className="min-w-0">
               <h3 className="font-display text-2xl font-semibold text-[var(--text-primary)] leading-tight">
-                Світ
+                {t('nav.world')}
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums leading-relaxed">
                 {formatNumberUk(worldEntitiesCount)}{' '}
                 {pluralizeUk(
                   worldEntitiesCount,
-                  'сутність',
-                  'сутності',
-                  'сутностей'
+                  t('unit.entity.one'),
+                  t('unit.entity.few'),
+                  t('unit.entity.many')
                 )}{' '}
                 ·
                 <br />
                 {worldCategoriesCount}{' '}
                 {pluralizeUk(
                   worldCategoriesCount,
-                  'категорія',
-                  'категорії',
-                  'категорій'
+                  t('unit.category.one'),
+                  t('unit.category.few'),
+                  t('unit.category.many')
                 )}
               </p>
             </div>
@@ -273,15 +319,15 @@ export function DashboardView({
             <InterlockingRingsIcon className="w-9 h-9 text-[var(--gold-primary)] shrink-0 mt-0.5" />
             <div className="min-w-0">
               <h3 className="font-display text-2xl font-semibold text-[var(--text-primary)] leading-tight">
-                Зв&apos;язки
+                {t('nav.relations')}
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums leading-relaxed">
                 {formatNumberUk(worldRelationsCount)}{' '}
                 {pluralizeUk(
                   worldRelationsCount,
-                  "зв'язок",
-                  "зв'язки",
-                  "зв'язків"
+                  t('unit.relation.one'),
+                  t('unit.relation.few'),
+                  t('unit.relation.many')
                 )}
               </p>
             </div>
@@ -294,42 +340,47 @@ export function DashboardView({
             <BrainIcon className="w-9 h-9 text-[var(--gold-primary)] shrink-0 mt-0.5" />
             <div className="min-w-0">
               <h3 className="font-display text-2xl font-semibold text-[var(--text-primary)] leading-tight">
-                Аналіз AI
+                {t('nav.analysis')}
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 tabular-nums leading-relaxed">
                 {formatNumberUk(aiExportsCount)}{' '}
                 {pluralizeUk(
                   aiExportsCount,
-                  'експорт',
-                  'експорти',
-                  'експортів'
+                  t('unit.export.one'),
+                  t('unit.export.few'),
+                  t('unit.export.many')
                 )}{' '}
                 ·
                 <br />
                 {formatNumberUk(pendingProposalsCount)}{' '}
                 {pluralizeUk(
                   pendingProposalsCount,
-                  'пропозиція',
-                  'пропозиції',
-                  'пропозицій'
+                  t('unit.proposal.one'),
+                  t('unit.proposal.few'),
+                  t('unit.proposal.many')
                 )}
               </p>
             </div>
           </OrnateCard>
         </section>
 
-        {/* Bottom Wide Ornate Card: Важливі події */}
+        {/* Bottom Wide Ornate Card: Важливі події / Recent Activity */}
         <OrnateCard as="section" contentClassName="px-7 py-6">
           <div className="flex items-start justify-between gap-4 mb-4">
             <div className="flex items-start gap-3.5">
               <AlertTriangleIcon className="w-6 h-6 text-[var(--gold-primary)] shrink-0 mt-0.5" />
               <div>
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)] leading-tight">
-                  Важливі події
+                  {t('dashboard.recentActivity')}
                 </h2>
                 <div className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
                   {activityEvents.length}{' '}
-                  {pluralizeUk(activityEvents.length, 'подія', 'події', 'подій')}
+                  {pluralizeUk(
+                    activityEvents.length,
+                    t('unit.event.one'),
+                    t('unit.event.few'),
+                    t('unit.event.many')
+                  )}
                 </div>
               </div>
             </div>
@@ -340,7 +391,11 @@ export function DashboardView({
                 onClick={() => setShowAllEvents((v) => !v)}
                 className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--gold-primary)] transition-colors whitespace-nowrap pt-1"
               >
-                <span>{showAllEvents ? 'Показати останні' : 'Усі події'}</span>
+                <span>
+                  {showAllEvents
+                    ? t('dashboard.showRecent')
+                    : t('dashboard.showAllEvents')}
+                </span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -348,7 +403,7 @@ export function DashboardView({
 
           {visibleEvents.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)] py-2">
-              Локальних подій поки немає. Створіть частину чи розділ, або імпортуйте файл .md — усі зміни з’являться тут.
+              {t('dashboard.noEvents')}
             </p>
           ) : (
             <ul className="divide-y divide-[var(--gold-divider)]/60">
@@ -369,7 +424,7 @@ export function DashboardView({
                     </span>
                   </div>
                   <span className="text-xs text-[var(--text-muted)] shrink-0 tabular-nums whitespace-nowrap">
-                    {formatRelativeDateTimeUk(ev.timestamp)}
+                    {formatRelativeTime(ev.timestamp)}
                   </span>
                 </li>
               ))}

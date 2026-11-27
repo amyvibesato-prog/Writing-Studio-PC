@@ -953,31 +953,36 @@ export interface ChangelogFormatContext {
   schema: WorldSchema;
   entities: WorldEntity[];
   chaptersMeta: ChapterMeta[];
+  lang?: 'uk' | 'en';
 }
 
 export function formatChangelogValue(
   fieldKey: string,
   value: unknown,
-  ctx?: ChangelogFormatContext
+  ctx?: ChangelogFormatContext,
+  langOverride?: 'uk' | 'en'
 ): string {
-  if (value === null || value === undefined) return '— (порожньо)';
+  const lang = langOverride ?? ctx?.lang ?? 'uk';
+  const emptyStr = lang === 'en' ? '— (empty)' : '— (порожньо)';
+
+  if (value === null || value === undefined) return emptyStr;
 
   if (typeof value === 'boolean') {
-    return value ? 'Так' : 'Ні';
+    return value ? (lang === 'en' ? 'Yes' : 'Так') : lang === 'en' ? 'No' : 'Ні';
   }
 
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? String(value) : '— (порожньо)';
+    return Number.isFinite(value) ? String(value) : emptyStr;
   }
 
   if (typeof value === 'string') {
-    if (!value.trim()) return '— (порожньо)';
+    if (!value.trim()) return emptyStr;
     if (ctx) {
       if (fieldKey === 'categoryCode') {
-        return getCategoryLabel(value, ctx.schema);
+        return getCategoryLabel(value, ctx.schema, lang);
       }
       if (fieldKey === 'subtypeCode') {
-        return getSubtypeLabel(value, ctx.schema) ?? value;
+        return getSubtypeLabel(value, ctx.schema, undefined, lang) ?? value;
       }
       if (
         fieldKey === 'parentId' ||
@@ -993,9 +998,37 @@ export function formatChangelogValue(
         return ctx.schema.species.find((s) => s.id === value)?.name ?? value;
       }
       if (fieldKey === 'relation:relationTypeCode') {
-        return getRelationTypeDef(value, ctx.schema)?.label ?? value;
+        const rt = getRelationTypeDef(value, ctx.schema);
+        return rt
+          ? getRelationDisplayLabel(
+              {
+                id: '',
+                projectId: '',
+                sourceEntityId: '',
+                targetEntityId: '',
+                relationTypeCode: value,
+                direction: rt.direction,
+                description: '',
+                knowledgePerspectives: ['author'],
+                history: [],
+                provenance: 'USER',
+                version: 1,
+                createdAt: '',
+                updatedAt: '',
+              },
+              ctx.schema,
+              undefined,
+              lang
+            )
+          : value;
       }
       if (fieldKey === 'relation:direction') {
+        if (value === 'directed') {
+          return lang === 'en' ? 'Directed (A → B)' : 'Спрямований (A → B)';
+        }
+        if (value === 'bidirectional') {
+          return lang === 'en' ? 'Bidirectional (A ↔ B)' : 'Двосторонній (A ↔ B)';
+        }
         return (
           RELATION_DIRECTION_LABELS[value as RelationDirection] ?? value
         );
@@ -1011,14 +1044,20 @@ export function formatChangelogValue(
   }
 
   if (Array.isArray(value)) {
-    if (value.length === 0) return '— (порожньо)';
+    if (value.length === 0) return emptyStr;
     if (
       fieldKey === 'knowledgePerspectives' ||
       fieldKey === 'relation:knowledgePerspectives'
     ) {
+      const kpMap: Record<KnowledgePerspective, { uk: string; en: string }> = {
+        author: { uk: 'Знає автор', en: 'Author Knows' },
+        reader: { uk: 'Знає читач', en: 'Reader Knows' },
+        character: { uk: 'Знають персонажі', en: 'Characters Know' },
+      };
       return value
         .map(
           (item) =>
+            kpMap[item as KnowledgePerspective]?.[lang] ??
             KNOWLEDGE_PERSPECTIVE_LABELS[item as KnowledgePerspective] ??
             String(item)
         )
@@ -1033,5 +1072,5 @@ export function formatChangelogValue(
     return value.map((item) => String(item)).join(', ');
   }
 
-  return formatFieldValueForDisplay(value as WorldFieldValue);
+  return formatFieldValueForDisplay(value as WorldFieldValue, lang);
 }

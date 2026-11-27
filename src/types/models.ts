@@ -620,7 +620,10 @@ export const DEFAULT_STYLE_LINTER_WORDS: string[] = [
   'повітря наповнилося',
 ];
 
+export type InterfaceLanguage = 'uk' | 'en';
+
 export interface EditorSettings {
+  language?: InterfaceLanguage;
   theme: EditorTheme;
   fontFamily: EditorFontFamily;
   fontSize: number; // 14-24 px
@@ -634,9 +637,11 @@ export interface EditorSettings {
   styleLinterWords?: string[];
   backupFolderName?: string | null;
   backupFolderPath?: string | null;
+  showTechnicalDetails?: boolean;
 }
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  language: 'uk',
   theme: 'dark',
   fontFamily: 'serif',
   fontSize: 18,
@@ -650,6 +655,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   styleLinterWords: [...DEFAULT_STYLE_LINTER_WORDS],
   backupFolderName: null,
   backupFolderPath: null,
+  showTechnicalDetails: false,
 };
 
 export type StorageMode = 'indexeddb' | 'filesystem';
@@ -675,6 +681,7 @@ export interface AiExportSelection {
   chapterIds: string[];
   categoryCodes: string[];
   includeRelations: boolean;
+  includeChapterText: boolean;
 }
 
 export interface CanonicalSchemaSnapshot {
@@ -771,6 +778,7 @@ export interface AiExportRecord {
   selected_chapter_ids: string[];
   selected_category_codes: string[];
   include_relations: boolean;
+  include_chapter_text?: boolean;
   counts: {
     chapters: number;
     entities: number;
@@ -779,7 +787,7 @@ export interface AiExportRecord {
   versions_snapshot: AiExportVersionsSnapshot;
 }
 
-export interface AiExportPackageChapter {
+export interface AiExportPackageChapterMeta {
   id: string;
   partId: string;
   title: string;
@@ -787,6 +795,9 @@ export interface AiExportPackageChapter {
   status: ChapterStatus;
   wordCount: number;
   updatedAt: string;
+}
+
+export interface AiExportPackageChapter extends AiExportPackageChapterMeta {
   content: string;
 }
 
@@ -878,6 +889,11 @@ export interface AiExportPackageV2 {
   ai_permissions: AiProjectPermissions;
   project_schema: CanonicalSchemaSnapshot;
   manuscript: {
+    include_chapter_text: boolean;
+    structure: {
+      parts: Part[];
+      chapters: AiExportPackageChapterMeta[];
+    };
     parts: Part[];
     chapters: AiExportPackageChapter[];
   };

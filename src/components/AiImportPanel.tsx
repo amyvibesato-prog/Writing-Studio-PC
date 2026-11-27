@@ -31,6 +31,7 @@ import {
   formatTimeShortUk,
   pluralizeUk,
 } from '../utils/textMetrics';
+import { useI18n } from '../i18n/I18nContext';
 
 interface AiImportPanelProps {
   aiImports: AiImportSession[];
@@ -54,6 +55,7 @@ interface AiImportPanelProps {
   onRollbackSession: (importId: string) => Promise<void>;
   onOpenChapter: (chapterId: string) => void;
   onNotify: (kind: ToastNotice['kind'], message: string) => void;
+  showTechnicalDetails?: boolean;
 }
 
 type QueueStatusFilter =
@@ -77,7 +79,10 @@ export function AiImportPanel({
   onRollbackSession,
   onOpenChapter,
   onNotify,
+  showTechnicalDetails = false,
 }: AiImportPanelProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [rawJsonText, setRawJsonText] = useState('');
   const [isValidating, setIsValidating] = useState(false);
   const [lastValidationError, setLastValidationError] = useState<string | null>(
@@ -138,39 +143,56 @@ export function AiImportPanel({
     () => [
       {
         value: 'PENDING',
-        label: `На розгляді (${queueCounts.pending})`,
+        label: isEn
+          ? `Pending review (${queueCounts.pending})`
+          : `На розгляді (${queueCounts.pending})`,
       },
       {
         value: 'POSTPONED',
-        label: `Відкладені (${queueCounts.postponed})`,
+        label: isEn
+          ? `Postponed (${queueCounts.postponed})`
+          : `Відкладені (${queueCounts.postponed})`,
       },
       {
         value: 'ACCEPTED',
-        label: `Прийняті (${queueCounts.accepted})`,
+        label: isEn
+          ? `Accepted (${queueCounts.accepted})`
+          : `Прийняті (${queueCounts.accepted})`,
       },
       {
         value: 'REJECTED',
-        label: `Відхилені (${queueCounts.rejected})`,
+        label: isEn
+          ? `Rejected (${queueCounts.rejected})`
+          : `Відхилені (${queueCounts.rejected})`,
       },
       {
         value: 'ALL',
-        label: `Усі пропозиції (${queueCounts.all})`,
+        label: isEn
+          ? `All proposals (${queueCounts.all})`
+          : `Усі пропозиції (${queueCounts.all})`,
       },
     ],
-    [queueCounts]
+    [queueCounts, isEn]
   );
 
   const sessionFilterOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: 'ALL', label: 'Усі сеанси імпорту' },
+      {
+        value: 'ALL',
+        label: isEn ? 'All import sessions' : 'Усі сеанси імпорту',
+      },
       ...aiImports
         .filter((s) => s.status !== 'REJECTED_PACKAGE')
         .map((s) => ({
           value: s.import_id,
-          label: `${s.import_id} (${formatDateShortUk(s.imported_at)}, ${formatTimeShortUk(s.imported_at)})`,
+          label: showTechnicalDetails
+            ? `${s.import_id} (${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)})`
+            : isEn
+            ? `Session from ${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)}`
+            : `Сеанс від ${formatDateShortUk(s.imported_at, lang)}, ${formatTimeShortUk(s.imported_at, lang)}`,
         })),
     ],
-    [aiImports]
+    [aiImports, showTechnicalDetails, isEn, lang]
   );
 
   const filteredProposals = useMemo(() => {
@@ -201,10 +223,17 @@ export function AiImportPanel({
       setLastValidationError(null);
       onNotify(
         'info',
-        `Завантажено файл «${file.name}». Натисніть «Перевірити та створити картки».`
+        isEn
+          ? `Loaded file "${file.name}". Click "Validate & Create Cards".`
+          : `Завантажено файл «${file.name}». Натисніть «Перевірити та створити картки».`
       );
     } catch {
-      onNotify('error', 'Не вдалося прочитати вибраний JSON-файл.');
+      onNotify(
+        'error',
+        isEn
+          ? 'Failed to read the selected JSON file.'
+          : 'Не вдалося прочитати вибраний JSON-файл.'
+      );
     }
   };
 
@@ -219,7 +248,10 @@ export function AiImportPanel({
       }
       if (!res.ok) {
         setLastValidationError(
-          res.error ?? 'Пакет не пройшов перевірку протоколу v2.0.'
+          res.error ??
+            (isEn
+              ? 'Package failed Protocol v2.0 validation.'
+              : 'Пакет не пройшов перевірку протоколу v2.0.')
         );
       } else {
         setRawJsonText('');
@@ -250,17 +282,44 @@ export function AiImportPanel({
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gold-primary)] mb-1">
               <ShieldCheck className="w-4 h-4" />
-              <span>Суворий офлайн-валідатор протоколу v2.0</span>
+              <span>
+                {showTechnicalDetails
+                  ? isEn
+                    ? 'Strict Offline Protocol v2.0 Validator'
+                    : 'Суворий офлайн-валідатор протоколу v2.0'
+                  : isEn
+                  ? 'Safe Offline AI Response Verification'
+                  : 'Безпечна офлайн-перевірка відповіді ШІ'}
+              </span>
             </div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
-              Імпорт відповіді ШІ (JSON v2.0)
+              {showTechnicalDetails
+                ? isEn
+                  ? 'Import AI Response (JSON v2.0)'
+                  : 'Імпорт відповіді ШІ (JSON v2.0)'
+                : isEn
+                ? 'Import AI Response'
+                : 'Імпорт відповіді ШІ'}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1 leading-relaxed">
-              Вставте JSON-відповідь від зовнішнього ШІ або завантажте файл{' '}
-              <code className="font-code text-[var(--gold-primary)]">
-                .json
-              </code>
-              . Жодна операція не застосовується автоматично — усі дійсні пропозиції стають у чергу ручного розгляду.
+              {isEn ? (
+                <>
+                  Paste a JSON response from an external AI or upload a{' '}
+                  <code className="font-code text-[var(--gold-primary)]">
+                    .json
+                  </code>{' '}
+                  file. No operation is applied automatically — all valid
+                  proposals enter the manual review queue.
+                </>
+              ) : (
+                <>
+                  Вставте JSON-відповідь від зовнішнього ШІ або завантажте файл{' '}
+                  <code className="font-code text-[var(--gold-primary)]">
+                    .json
+                  </code>
+                  . Жодна операція не застосовується автоматично — усі дійсні пропозиції стають у чергу ручного розгляду.
+                </>
+              )}
             </p>
           </div>
 
@@ -276,7 +335,7 @@ export function AiImportPanel({
               className="h-10 px-4 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-2 transition-colors whitespace-nowrap"
             >
               <FileJson className="w-4 h-4 text-[var(--gold-primary)]" />
-              <span>Завантажити .json</span>
+              <span>{isEn ? 'Upload .json' : 'Завантажити .json'}</span>
             </button>
 
             {rawJsonText.trim().length > 0 && (
@@ -286,11 +345,11 @@ export function AiImportPanel({
                   setRawJsonText('');
                   setLastValidationError(null);
                 }}
-                title="Очистити поле"
+                title={isEn ? 'Clear field' : 'Очистити поле'}
                 className="h-10 px-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Очистити</span>
+                <span>{isEn ? 'Clear' : 'Очистити'}</span>
               </button>
             )}
           </div>
@@ -301,14 +360,26 @@ export function AiImportPanel({
             htmlFor="ai-import-json-textarea"
             className="block text-xs text-[var(--text-muted)] mb-1.5"
           >
-            Вміст пакета відповіді ШІ (обов’язкові ключі: protocol_version, export_id, ai_session_id, project_id, schema_fingerprint, operations)
+            {showTechnicalDetails
+              ? isEn
+                ? 'AI response package content (required keys: protocol_version, export_id, ai_session_id, project_id, schema_fingerprint, operations)'
+                : 'Вміст пакета відповіді ШІ (обов’язкові ключі: protocol_version, export_id, ai_session_id, project_id, schema_fingerprint, operations)'
+              : isEn
+              ? 'Paste the AI response text in JSON format or upload a file above'
+              : 'Вставте текст відповіді ШІ у форматі JSON або завантажте файл вище'}
           </label>
           <textarea
             id="ai-import-json-textarea"
             rows={7}
             value={rawJsonText}
             onChange={(e) => setRawJsonText(e.target.value)}
-            placeholder='{"protocol_version": "2.0", "export_id": "exp_...", "ai_session_id": "ais_...", "project_id": "...", "schema_fingerprint": "...", "operations": [...]}'
+            placeholder={
+              showTechnicalDetails
+                ? '{"protocol_version": "2.0", "export_id": "exp_...", "ai_session_id": "ais_...", "project_id": "...", "schema_fingerprint": "...", "operations": [...]}'
+                : isEn
+                ? 'Paste the JSON response generated by external AI here…'
+                : 'Вставте сюди JSON-відповідь, яку згенерував зовнішній ШІ…'
+            }
             className="w-full p-3.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none font-code text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
           />
         </div>
@@ -317,7 +388,15 @@ export function AiImportPanel({
           <div className="p-3.5 rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] text-xs text-[var(--danger-text)] flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <div className="font-semibold">Пакет відхилено валідатором:</div>
+              <div className="font-semibold">
+                {showTechnicalDetails
+                  ? isEn
+                    ? 'Package rejected by validator:'
+                    : 'Пакет відхилено валідатором:'
+                  : isEn
+                  ? 'Could not accept response:'
+                  : 'Не вдалося прийняти відповідь:'}
+              </div>
               <div>{lastValidationError}</div>
             </div>
           </div>
@@ -325,7 +404,13 @@ export function AiImportPanel({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           <div className="text-xs text-[var(--text-muted)]">
-            Перевіряється збіг із локальним реєстром експортів, відбитком схеми SHA-256, захистом авторських полів та дедуплікацією.
+            {showTechnicalDetails
+              ? isEn
+                ? 'Verifies match against local export registry, SHA-256 schema fingerprint, author field protection, and deduplication.'
+                : 'Перевіряється збіг із локальним реєстром експортів, відбитком схеми SHA-256, захистом авторських полів та дедуплікацією.'
+              : isEn
+              ? 'All proposals are checked against your book, protect your manual edits, and prevent duplicates.'
+              : 'Усі пропозиції перевіряються на відповідність книзі, захищають ваші власні правки та не створюють дублікатів.'}
           </div>
 
           <button
@@ -337,7 +422,11 @@ export function AiImportPanel({
             <Sparkles className="w-4 h-4" />
             <span>
               {isValidating
-                ? 'Перевірка пакета…'
+                ? isEn
+                  ? 'Validating package…'
+                  : 'Перевірка пакета…'
+                : isEn
+                ? 'Validate & Create Cards'
                 : 'Перевірити та створити картки'}
             </span>
           </button>
@@ -350,9 +439,11 @@ export function AiImportPanel({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--gold-divider)]">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-code font-medium text-[var(--gold-primary)]">
-                  {activeReportSession.import_id}
-                </span>
+                {showTechnicalDetails && (
+                  <span className="text-xs font-code font-medium text-[var(--gold-primary)]">
+                    {activeReportSession.import_id}
+                  </span>
+                )}
                 <span
                   className={`text-[11px] px-2 py-0.5 rounded border ${
                     activeReportSession.status === 'REJECTED_PACKAGE'
@@ -363,22 +454,46 @@ export function AiImportPanel({
                   }`}
                 >
                   {activeReportSession.status === 'REJECTED_PACKAGE'
-                    ? 'Відхилений пакет'
+                    ? isEn
+                      ? 'Rejected package'
+                      : 'Відхилений пакет'
                     : activeReportSession.status === 'ROLLED_BACK'
-                    ? 'Сеанс відкочено'
+                    ? isEn
+                      ? 'Session rolled back'
+                      : 'Сеанс відкочено'
+                    : isEn
+                    ? 'Package validated'
                     : 'Пакет перевірено'}
                 </span>
                 <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                  {formatDateShortUk(activeReportSession.imported_at)},{' '}
-                  {formatTimeShortUk(activeReportSession.imported_at)}
+                  {formatDateShortUk(activeReportSession.imported_at, lang)},{' '}
+                  {formatTimeShortUk(activeReportSession.imported_at, lang)}
                 </span>
               </div>
               <h3 className="font-display text-xl font-semibold text-[var(--text-primary)] mt-1">
-                Звіт перевірки імпорту (експорт{' '}
-                <code className="font-code text-base text-[var(--gold-primary)]">
-                  {activeReportSession.export_id}
-                </code>
-                )
+                {showTechnicalDetails ? (
+                  isEn ? (
+                    <>
+                      Import Validation Report (export{' '}
+                      <code className="font-code text-base text-[var(--gold-primary)]">
+                        {activeReportSession.export_id}
+                      </code>
+                      )
+                    </>
+                  ) : (
+                    <>
+                      Звіт перевірки імпорту (експорт{' '}
+                      <code className="font-code text-base text-[var(--gold-primary)]">
+                        {activeReportSession.export_id}
+                      </code>
+                      )
+                    </>
+                  )
+                ) : isEn ? (
+                  'Import Validation Summary'
+                ) : (
+                  'Підсумок перевірки імпорту'
+                )}
               </h3>
             </div>
 
@@ -390,7 +505,8 @@ export function AiImportPanel({
                   className="h-8 px-3 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] inline-flex items-center gap-1.5"
                 >
                   <span>
-                    Зауваження ({activeReportSession.issues.length})
+                    {isEn ? 'Issues' : 'Зауваження'} (
+                    {activeReportSession.issues.length})
                   </span>
                   {showIssuesList ? (
                     <ChevronUp className="w-3.5 h-3.5" />
@@ -411,8 +527,10 @@ export function AiImportPanel({
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
                   <span>
-                    Запитання ({activeReportSession.questions_for_author.length}) ·
-                    Суперечності ({activeReportSession.contradictions.length})
+                    {isEn ? 'Questions' : 'Запитання'} (
+                    {activeReportSession.questions_for_author.length}) ·{' '}
+                    {isEn ? 'Contradictions' : 'Суперечності'} (
+                    {activeReportSession.contradictions.length})
                   </span>
                   {showQuestionsAndContradictions ? (
                     <ChevronUp className="w-3.5 h-3.5" />
@@ -427,33 +545,46 @@ export function AiImportPanel({
           {/* Summary Counters Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
             <div className="p-2.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-              <div className="text-[var(--text-muted)]">Усього в пакеті</div>
+              <div className="text-[var(--text-muted)]">
+                {isEn ? 'Total in package' : 'Усього в пакеті'}
+              </div>
               <div className="text-base font-semibold text-[var(--text-primary)] tabular-nums mt-0.5">
-                {formatNumberUk(activeReportSession.summary.total)}
+                {formatNumberUk(activeReportSession.summary.total, lang)}
               </div>
             </div>
             <div className="p-2.5 rounded border border-[var(--gold-border)] bg-[var(--bg-active)]">
-              <div className="text-[var(--gold-primary)]">На розгляді</div>
+              <div className="text-[var(--gold-primary)]">
+                {isEn ? 'Pending review' : 'На розгляді'}
+              </div>
               <div className="text-base font-semibold text-[var(--gold-primary)] tabular-nums mt-0.5">
-                {formatNumberUk(activeReportSession.summary.pending)}
+                {formatNumberUk(activeReportSession.summary.pending, lang)}
               </div>
             </div>
             <div className="p-2.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-              <div className="text-[var(--text-muted)]">Прийнято</div>
+              <div className="text-[var(--text-muted)]">
+                {isEn ? 'Accepted' : 'Прийнято'}
+              </div>
               <div className="text-base font-semibold text-[var(--text-primary)] tabular-nums mt-0.5">
-                {formatNumberUk(activeReportSession.summary.accepted)}
+                {formatNumberUk(activeReportSession.summary.accepted, lang)}
               </div>
             </div>
             <div className="p-2.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-              <div className="text-[var(--text-muted)]">Дублікатів пропущено</div>
+              <div className="text-[var(--text-muted)]">
+                {isEn ? 'Duplicates skipped' : 'Дублікатів пропущено'}
+              </div>
               <div className="text-base font-semibold text-[var(--text-secondary)] tabular-nums mt-0.5">
-                {formatNumberUk(activeReportSession.summary.duplicatesSkipped)}
+                {formatNumberUk(
+                  activeReportSession.summary.duplicatesSkipped,
+                  lang
+                )}
               </div>
             </div>
             <div className="p-2.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-              <div className="text-[var(--text-muted)]">Відхилено валідацією</div>
+              <div className="text-[var(--text-muted)]">
+                {isEn ? 'Rejected by validation' : 'Відхилено валідацією'}
+              </div>
               <div className="text-base font-semibold text-[var(--danger-text)] tabular-nums mt-0.5">
-                {formatNumberUk(activeReportSession.summary.invalid)}
+                {formatNumberUk(activeReportSession.summary.invalid, lang)}
               </div>
             </div>
           </div>
@@ -462,7 +593,9 @@ export function AiImportPanel({
           {showIssuesList && activeReportSession.issues.length > 0 && (
             <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] space-y-2 max-h-56 overflow-y-auto text-xs">
               <div className="font-medium text-[var(--text-secondary)]">
-                Деталі перевірки операцій:
+                {isEn
+                  ? 'Operation validation details:'
+                  : 'Деталі перевірки операцій:'}
               </div>
               <ul className="space-y-1.5">
                 {activeReportSession.issues.map((iss, idx) => (
@@ -495,12 +628,15 @@ export function AiImportPanel({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] space-y-2">
                   <div className="font-medium text-[var(--gold-primary)]">
-                    Уточнювальні запитання до автора (
-                    {activeReportSession.questions_for_author.length})
+                    {isEn
+                      ? `Clarifying questions for author (${activeReportSession.questions_for_author.length})`
+                      : `Уточнювальні запитання до автора (${activeReportSession.questions_for_author.length})`}
                   </div>
                   {activeReportSession.questions_for_author.length === 0 ? (
                     <p className="text-[var(--text-muted)]">
-                      Запитань у цьому пакеті немає.
+                      {isEn
+                        ? 'No questions in this package.'
+                        : 'Запитань у цьому пакеті немає.'}
                     </p>
                   ) : (
                     <ul className="space-y-2">
@@ -540,12 +676,15 @@ export function AiImportPanel({
 
                 <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] space-y-2">
                   <div className="font-medium text-[#DDA95F]">
-                    Помічені суперечності (
-                    {activeReportSession.contradictions.length})
+                    {isEn
+                      ? `Flagged contradictions (${activeReportSession.contradictions.length})`
+                      : `Помічені суперечності (${activeReportSession.contradictions.length})`}
                   </div>
                   {activeReportSession.contradictions.length === 0 ? (
                     <p className="text-[var(--text-muted)]">
-                      Суперечностей у цьому пакеті не зафіксовано.
+                      {isEn
+                        ? 'No contradictions recorded in this package.'
+                        : 'Суперечностей у цьому пакеті не зафіксовано.'}
                     </p>
                   ) : (
                     <ul className="space-y-2">
@@ -591,10 +730,12 @@ export function AiImportPanel({
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                Черга пропозицій ШІ
+                {isEn ? 'AI Proposal Queue' : 'Черга пропозицій ШІ'}
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Кожна картка вимагає вашого явного рішення: прийняти, відредагувати перед прийняттям, відкласти або відхилити.
+                {isEn
+                  ? 'Every card requires your explicit decision: accept, edit before accepting, postpone, or reject.'
+                  : 'Кожна картка вимагає вашого явного рішення: прийняти, відредагувати перед прийняттям, відкласти або відхилити.'}
               </p>
             </div>
 
@@ -604,13 +745,21 @@ export function AiImportPanel({
                 options={statusFilterOptions}
                 value={statusFilter}
                 onChange={(val) => setStatusFilter(val as QueueStatusFilter)}
-                ariaLabel="Фільтр за статусом пропозицій"
+                ariaLabel={
+                  isEn
+                    ? 'Filter by proposal status'
+                    : 'Фільтр за статусом пропозицій'
+                }
               />
               <CustomSelect
                 options={sessionFilterOptions}
                 value={sessionFilter}
                 onChange={setSessionFilter}
-                ariaLabel="Фільтр за сеансом імпорту"
+                ariaLabel={
+                  isEn
+                    ? 'Filter by import session'
+                    : 'Фільтр за сеансом імпорту'
+                }
               />
             </div>
           </div>
@@ -620,11 +769,17 @@ export function AiImportPanel({
           <OrnateCard contentClassName="p-8 text-center">
             <CheckCircle2 className="w-8 h-8 text-[var(--gold-primary)]/75 mx-auto mb-2.5" />
             <div className="font-display text-xl font-semibold text-[var(--text-primary)]">
-              У вибраному фільтрі пропозицій немає
+              {isEn
+                ? 'No proposals in the selected filter'
+                : 'У вибраному фільтрі пропозицій немає'}
             </div>
             <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto">
               {aiProposals.length === 0
-                ? 'Імпортуйте JSON-відповідь протоколу v2.0 вище, щоб створити картки пропозицій для розгляду.'
+                ? isEn
+                  ? 'Import a Protocol v2.0 JSON response above to create proposal cards for review.'
+                  : 'Імпортуйте JSON-відповідь протоколу v2.0 вище, щоб створити картки пропозицій для розгляду.'
+                : isEn
+                ? 'Switch the status or import session filter to view other cards.'
                 : 'Перемкніть фільтр статусу або сеансу імпорту, щоб переглянути інші картки.'}
             </p>
           </OrnateCard>
@@ -654,21 +809,31 @@ export function AiImportPanel({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[var(--gold-divider)]">
           <div>
             <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-              Історія імпортів та відкат сеансів
+              {isEn
+                ? 'Import History & Session Rollback'
+                : 'Історія імпортів та відкат сеансів'}
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              Недеструктивний відкат скасовує лише ті зміни сеансу, які автор не редагував вручну після імпорту.
+              {isEn
+                ? 'Non-destructive rollback reverts only session changes that have not been manually edited by the author since import.'
+                : 'Недеструктивний відкат скасовує лише ті зміни сеансу, які автор не редагував вручну після імпорту.'}
             </p>
           </div>
           <span className="text-xs text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
-            {formatNumberUk(aiImports.length)}{' '}
-            {pluralizeUk(aiImports.length, 'сеанс', 'сеанси', 'сеансів')}
+            {formatNumberUk(aiImports.length, lang)}{' '}
+            {isEn
+              ? aiImports.length === 1
+                ? 'session'
+                : 'sessions'
+              : pluralizeUk(aiImports.length, 'сеанс', 'сеанси', 'сеансів')}
           </span>
         </div>
 
         {aiImports.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)] py-5 text-center">
-            Жодного сеансу імпорту ще не зареєстровано.
+            {isEn
+              ? 'No import sessions have been recorded yet.'
+              : 'Жодного сеансу імпорту ще не зареєстровано.'}
           </p>
         ) : (
           <div className="space-y-2.5">
@@ -699,16 +864,26 @@ export function AiImportPanel({
                               setSessionFilter(sess.import_id);
                             }
                           }}
-                          className="font-code text-xs font-medium text-[var(--text-primary)] hover:text-[var(--gold-primary)]"
+                          className={
+                            showTechnicalDetails
+                              ? 'font-code text-xs font-medium text-[var(--text-primary)] hover:text-[var(--gold-primary)]'
+                              : 'text-xs font-medium text-[var(--text-primary)] hover:text-[var(--gold-primary)] tabular-nums'
+                          }
                         >
-                          {sess.import_id}
+                          {showTechnicalDetails
+                            ? sess.import_id
+                            : isEn
+                            ? `Session from ${formatDateShortUk(sess.imported_at, lang)}, ${formatTimeShortUk(sess.imported_at, lang)}`
+                            : `Сеанс від ${formatDateShortUk(sess.imported_at, lang)}, ${formatTimeShortUk(sess.imported_at, lang)}`}
                         </button>
-                        <span className="text-[11px] text-[var(--text-muted)]">
-                          → експорт{' '}
-                          <code className="font-code text-[var(--text-secondary)]">
-                            {sess.export_id}
-                          </code>
-                        </span>
+                        {showTechnicalDetails && (
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            → {isEn ? 'export' : 'експорт'}{' '}
+                            <code className="font-code text-[var(--text-secondary)]">
+                              {sess.export_id}
+                            </code>
+                          </span>
+                        )}
                         <span
                           className={`text-[11px] px-2 py-0.5 rounded border ${
                             sess.status === 'REJECTED_PACKAGE'
@@ -719,23 +894,45 @@ export function AiImportPanel({
                           }`}
                         >
                           {sess.status === 'REJECTED_PACKAGE'
-                            ? 'Відхилений пакет'
+                            ? isEn
+                              ? 'Rejected package'
+                              : 'Відхилений пакет'
                             : sess.status === 'ROLLED_BACK'
-                            ? 'Відкочено'
+                            ? isEn
+                              ? 'Rolled back'
+                              : 'Відкочено'
+                            : isEn
+                            ? 'Active'
                             : 'Активний'}
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)] tabular-nums">
                         <span>
-                          Дата: {formatDateShortUk(sess.imported_at)},{' '}
-                          {formatTimeShortUk(sess.imported_at)}
+                          {isEn ? 'Date:' : 'Дата:'}{' '}
+                          {formatDateShortUk(sess.imported_at, lang)},{' '}
+                          {formatTimeShortUk(sess.imported_at, lang)}
                         </span>
-                        <span>На розгляді: {sess.summary.pending}</span>
-                        <span>Прийнято: {sess.summary.accepted}</span>
-                        <span>Відхилено: {sess.summary.rejected}</span>
-                        <span>Відкладено: {sess.summary.postponed}</span>
-                        <span>Дублікатів: {sess.summary.duplicatesSkipped}</span>
+                        <span>
+                          {isEn ? 'Pending:' : 'На розгляді:'}{' '}
+                          {sess.summary.pending}
+                        </span>
+                        <span>
+                          {isEn ? 'Accepted:' : 'Прийнято:'}{' '}
+                          {sess.summary.accepted}
+                        </span>
+                        <span>
+                          {isEn ? 'Rejected:' : 'Відхилено:'}{' '}
+                          {sess.summary.rejected}
+                        </span>
+                        <span>
+                          {isEn ? 'Postponed:' : 'Відкладено:'}{' '}
+                          {sess.summary.postponed}
+                        </span>
+                        <span>
+                          {isEn ? 'Duplicates:' : 'Дублікатів:'}{' '}
+                          {sess.summary.duplicatesSkipped}
+                        </span>
                       </div>
                     </div>
 
@@ -747,7 +944,9 @@ export function AiImportPanel({
                           className="h-8 px-3 rounded-md border border-[var(--danger-border)]/80 bg-[var(--bg-surface)] hover:bg-[var(--danger-bg)] text-xs font-medium text-[var(--danger-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Відкотити сеанс</span>
+                          <span>
+                            {isEn ? 'Rollback Session' : 'Відкотити сеанс'}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -762,13 +961,23 @@ export function AiImportPanel({
       {/* Confirm Session Rollback Modal */}
       <ConfirmModal
         open={Boolean(rollbackTargetSession)}
-        title="Відкотити сеанс імпорту ШІ?"
+        title={
+          isEn
+            ? 'Rollback AI Import Session?'
+            : 'Відкотити сеанс імпорту ШІ?'
+        }
         description={
           rollbackTargetSession
-            ? `Буде безпечно скасовано прийняті зміни сеансу ${rollbackTargetSession.import_id} (застосованих операцій: ${rollbackTargetSession.appliedSnapshots.length}). Будь-які сутності чи поля, які ви редагували вручну після імпорту, залишаться недоторканими.`
+            ? showTechnicalDetails
+              ? isEn
+                ? `Accepted changes from session ${rollbackTargetSession.import_id} (applied operations: ${rollbackTargetSession.appliedSnapshots.length}) will be safely reverted. Any entities or fields you manually edited after import will remain untouched.`
+                : `Буде безпечно скасовано прийняті зміни сеансу ${rollbackTargetSession.import_id} (застосованих операцій: ${rollbackTargetSession.appliedSnapshots.length}). Будь-які сутності чи поля, які ви редагували вручну після імпорту, залишаться недоторканими.`
+              : isEn
+              ? `Accepted changes from the session of ${formatDateShortUk(rollbackTargetSession.imported_at, lang)}, ${formatTimeShortUk(rollbackTargetSession.imported_at, lang)} (applied edits: ${rollbackTargetSession.appliedSnapshots.length}) will be safely reverted. Any entities or fields you manually edited after import will remain untouched.`
+              : `Буде безпечно скасовано прийняті зміни сеансу від ${formatDateShortUk(rollbackTargetSession.imported_at, lang)}, ${formatTimeShortUk(rollbackTargetSession.imported_at, lang)} (застосованих правок: ${rollbackTargetSession.appliedSnapshots.length}). Будь-які сутності чи поля, які ви редагували вручну після імпорту, залишаться недоторканими.`
             : ''
         }
-        confirmLabel="Відкотити сеанс"
+        confirmLabel={isEn ? 'Rollback Session' : 'Відкотити сеанс'}
         danger
         onCancel={() => setRollbackTargetSession(null)}
         onConfirm={() => {

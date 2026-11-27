@@ -50,14 +50,14 @@ import {
   getSubtypeDescendantCodes,
   getSubtypeLabel,
 } from '../utils/worldUtils';
+import {
+  useI18n,
+  getLocalizedCategoryDefLabel,
+  getLocalizedSubtypeDefLabel,
+  getKnowledgePerspectiveLabel,
+} from '../i18n/I18nContext';
 
 type SortOption = 'name_asc' | 'updated_desc' | 'created_desc';
-
-const SORT_OPTIONS: CustomSelectOption[] = [
-  { value: 'name_asc', label: 'За назвою (А–Я)' },
-  { value: 'updated_desc', label: 'Останні змінені' },
-  { value: 'created_desc', label: 'Найновіші' },
-];
 
 interface WorldViewProps {
   worldSchema: WorldSchema;
@@ -68,6 +68,7 @@ interface WorldViewProps {
   activeEntityId: string | null;
   saveStatus: SaveStatus;
   theme: EditorTheme;
+  showTechnicalDetails?: boolean;
   onToggleTheme: () => void;
   onNavigate: (screen: ActiveScreen) => void;
   onSelectEntity: (entityId: string | null) => void;
@@ -107,6 +108,7 @@ export function WorldView({
   activeEntityId,
   saveStatus,
   theme,
+  showTechnicalDetails = false,
   onToggleTheme,
   onNavigate,
   onSelectEntity,
@@ -123,6 +125,8 @@ export function WorldView({
   onOpenChapter,
   onImageError,
 }: WorldViewProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [categoryRailOpen, setCategoryRailOpen] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedSubtype, setSelectedSubtype] = useState<string>('ALL');
@@ -131,6 +135,21 @@ export function WorldView({
     'all' | KnowledgePerspective
   >('all');
   const [sortBy, setSortBy] = useState<SortOption>('name_asc');
+
+  const sortOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      {
+        value: 'name_asc',
+        label: isEn ? 'By name (A–Z)' : 'За назвою (А–Я)',
+      },
+      {
+        value: 'updated_desc',
+        label: isEn ? 'Recently updated' : 'Останні змінені',
+      },
+      { value: 'created_desc', label: isEn ? 'Newest first' : 'Найновіші' },
+    ],
+    [isEn]
+  );
 
   // Schema & Registries Manager modal state
   const [schemaManagerOpen, setSchemaManagerOpen] = useState(false);
@@ -299,7 +318,7 @@ export function WorldView({
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
         );
       }
-      return a.name.localeCompare(b.name, 'uk');
+      return a.name.localeCompare(b.name, isEn ? 'en' : 'uk');
     });
   }, [
     worldEntities,
@@ -309,6 +328,7 @@ export function WorldView({
     perspectiveFilter,
     searchQuery,
     sortBy,
+    isEn,
   ]);
 
   const activeEntity = activeEntityId
@@ -360,26 +380,36 @@ export function WorldView({
 
   const headerTitle =
     selectedCategory === 'ALL'
-      ? 'Усі сутності світу'
-      : getCategoryLabel(selectedCategory, worldSchema);
+      ? isEn
+        ? 'All World Entities'
+        : 'Усі сутності світу'
+      : getCategoryLabel(selectedCategory, worldSchema, lang);
 
   return (
     <div className="flex-1 h-full flex min-w-0 overflow-hidden bg-[var(--bg-canvas)]">
       {/* Left Collapsible Category Rail */}
       {categoryRailOpen && (
         <aside
-          aria-label="Категорії енциклопедії світу"
+          aria-label={
+            isEn
+              ? 'World encyclopedia categories'
+              : 'Категорії енциклопедії світу'
+          }
           className="w-[244px] shrink-0 h-full flex flex-col bg-[var(--bg-sidebar)]/75 border-r border-[var(--gold-divider)] select-none"
         >
           <div className="px-4 py-3.5 border-b border-[var(--gold-divider)] flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-semibold text-[var(--text-primary)] tracking-wide truncate">
-              Категорії світу
+              {isEn ? 'World Categories' : 'Категорії світу'}
             </h2>
             <button
               type="button"
               onClick={() => setCategoryRailOpen(false)}
-              title="Згорнути панель категорій"
-              aria-label="Згорнути панель категорій"
+              title={
+                isEn ? 'Collapse categories panel' : 'Згорнути панель категорій'
+              }
+              aria-label={
+                isEn ? 'Collapse categories panel' : 'Згорнути панель категорій'
+              }
               className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <PanelLeftClose className="w-4 h-4" />
@@ -404,7 +434,9 @@ export function WorldView({
                 />
               )}
               <ArmillaryGlobeIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
-              <span className="truncate">Усі сутності</span>
+              <span className="truncate">
+                {isEn ? 'All entities' : 'Усі сутності'}
+              </span>
               <span className="ml-auto text-xs text-[var(--text-muted)] tabular-nums">
                 {worldEntities.length}
               </span>
@@ -437,7 +469,9 @@ export function WorldView({
                     code={cat.code}
                     className="w-4 h-4 text-[var(--gold-primary)] shrink-0"
                   />
-                  <span className="truncate">{cat.label}</span>
+                  <span className="truncate">
+                    {getLocalizedCategoryDefLabel(cat, lang)}
+                  </span>
                   <span className="ml-auto text-xs text-[var(--text-muted)] tabular-nums">
                     {count}
                   </span>
@@ -450,7 +484,9 @@ export function WorldView({
               <>
                 <div className="pt-3 pb-1 px-2 text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                   <Archive className="w-3 h-3 opacity-75" />
-                  <span>Архівні категорії</span>
+                  <span>
+                    {isEn ? 'Archived categories' : 'Архівні категорії'}
+                  </span>
                 </div>
                 {archivedCategoriesWithEntities.map((cat) => {
                   const active = selectedCategory === cat.code;
@@ -477,7 +513,9 @@ export function WorldView({
                         code={cat.code}
                         className="w-4 h-4 text-[var(--gold-primary)]/75 shrink-0"
                       />
-                      <span className="truncate">{cat.label}</span>
+                      <span className="truncate">
+                        {getLocalizedCategoryDefLabel(cat, lang)}
+                      </span>
                       <span className="ml-auto text-xs text-[var(--text-muted)] tabular-nums">
                         {count}
                       </span>
@@ -490,12 +528,16 @@ export function WorldView({
 
           <div className="px-4 py-3 border-t border-[var(--gold-divider)]/70 text-[11px] text-[var(--text-muted)] tabular-nums">
             {activeCategories.length}{' '}
-            {pluralizeUk(
-              activeCategories.length,
-              'активна категорія',
-              'активні категорії',
-              'активних категорій'
-            )}
+            {isEn
+              ? activeCategories.length === 1
+                ? 'active category'
+                : 'active categories'
+              : pluralizeUk(
+                  activeCategories.length,
+                  'активна категорія',
+                  'активні категорії',
+                  'активних категорій'
+                )}
           </div>
         </aside>
       )}
@@ -509,8 +551,16 @@ export function WorldView({
               <button
                 type="button"
                 onClick={() => setCategoryRailOpen(true)}
-                title="Розгорнути панель категорій"
-                aria-label="Розгорнути панель категорій"
+                title={
+                  isEn
+                    ? 'Expand categories panel'
+                    : 'Розгорнути панель категорій'
+                }
+                aria-label={
+                  isEn
+                    ? 'Expand categories panel'
+                    : 'Розгорнути панель категорій'
+                }
                 className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
               >
                 <PanelLeftOpen className="w-4 h-4" />
@@ -532,15 +582,21 @@ export function WorldView({
               </h1>
               <p className="text-xs text-[var(--text-muted)] tabular-nums">
                 {filteredEntities.length}{' '}
-                {pluralizeUk(
-                  filteredEntities.length,
-                  'сутність',
-                  'сутності',
-                  'сутностей'
-                )}
+                {isEn
+                  ? filteredEntities.length === 1
+                    ? 'entity'
+                    : 'entities'
+                  : pluralizeUk(
+                      filteredEntities.length,
+                      'сутність',
+                      'сутності',
+                      'сутностей'
+                    )}
                 {hasActiveFilters &&
                 filteredEntities.length !== worldEntities.length
-                  ? ` із ${worldEntities.length}`
+                  ? isEn
+                    ? ` of ${worldEntities.length}`
+                    : ` із ${worldEntities.length}`
                   : ''}
               </p>
             </div>
@@ -553,7 +609,7 @@ export function WorldView({
               className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors whitespace-nowrap"
             >
               <SlidersHorizontal className="w-4 h-4 text-[var(--gold-primary)]" />
-              <span>Схема та довідники</span>
+              <span>{isEn ? 'Schema & Registries' : 'Схема та довідники'}</span>
             </button>
 
             <button
@@ -562,7 +618,7 @@ export function WorldView({
               className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all whitespace-nowrap shadow-sm"
             >
               <Plus className="w-4 h-4" />
-              <span>Нова сутність</span>
+              <span>{isEn ? 'New Entity' : 'Нова сутність'}</span>
             </button>
 
             <button
@@ -570,10 +626,14 @@ export function WorldView({
               onClick={onToggleTheme}
               title={
                 theme === 'dark'
-                  ? 'Перемкнути на світлу тему'
-                  : 'Перемкнути на темну тему'
+                  ? isEn
+                    ? 'Switch to light theme'
+                    : 'Перемкнути на світлу тему'
+                  : isEn
+                    ? 'Switch to dark theme'
+                    : 'Перемкнути на темну тему'
               }
-              aria-label="Перемкнути тему"
+              aria-label={isEn ? 'Toggle theme' : 'Перемкнути тему'}
               className="p-2 rounded-md text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               {theme === 'dark' ? (
@@ -586,8 +646,8 @@ export function WorldView({
             <button
               type="button"
               onClick={() => onNavigate('settings')}
-              title="Налаштування"
-              aria-label="Відкрити налаштування"
+              title={isEn ? 'Settings' : 'Налаштування'}
+              aria-label={isEn ? 'Open settings' : 'Відкрити налаштування'}
               className="p-2 rounded-md text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <GearIcon className="w-4 h-4" />
@@ -605,15 +665,21 @@ export function WorldView({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Пошук за назвою, псевдонімами, описом, полями, тегами…"
-                aria-label="Пошук сутностей світу"
+                placeholder={
+                  isEn
+                    ? 'Search by name, aliases, summary, fields, tags…'
+                    : 'Пошук за назвою, псевдонімами, описом, полями, тегами…'
+                }
+                aria-label={
+                  isEn ? 'Search world entities' : 'Пошук сутностей світу'
+                }
                 className="h-10 box-border w-full pl-9 pr-9 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] hover:border-[var(--gold-border)] focus:border-[var(--gold-primary)] focus:ring-1 focus:ring-[var(--gold-primary)]/45 focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  aria-label="Очистити пошук"
+                  aria-label={isEn ? 'Clear search' : 'Очистити пошук'}
                   className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] absolute right-1.5 top-1/2 -translate-y-1/2"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -624,7 +690,11 @@ export function WorldView({
             {/* Perspective Filter Segmented Group — exact h-10 rounded-lg matching input & select */}
             <div
               role="group"
-              aria-label="Фільтр за перспективою знань"
+              aria-label={
+                isEn
+                  ? 'Filter by knowledge perspective'
+                  : 'Фільтр за перспективою знань'
+              }
               className="h-10 box-border inline-flex items-center rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] p-1 shrink-0"
             >
               <button
@@ -636,7 +706,7 @@ export function WorldView({
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Усі
+                {isEn ? 'All' : 'Усі'}
               </button>
               {KNOWLEDGE_PERSPECTIVE_ORDER.map((persp) => (
                 <button
@@ -649,7 +719,7 @@ export function WorldView({
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {KNOWLEDGE_PERSPECTIVE_LABELS[persp]}
+                  {getKnowledgePerspectiveLabel(persp, lang)}
                 </button>
               ))}
             </div>
@@ -657,9 +727,9 @@ export function WorldView({
             {/* Sort CustomSelect — exact h-10 rounded-lg */}
             <CustomSelect
               value={sortBy}
-              options={SORT_OPTIONS}
+              options={sortOptions}
               onChange={(val) => setSortBy(val as SortOption)}
-              ariaLabel="Сортування сутностей"
+              ariaLabel={isEn ? 'Sort entities' : 'Сортування сутностей'}
               className="w-[196px] shrink-0"
             />
           </div>
@@ -668,7 +738,7 @@ export function WorldView({
           {activeCategorySubtypes.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span className="text-[11px] text-[var(--text-muted)] mr-1">
-                Підтип:
+                {isEn ? 'Subtype:' : 'Підтип:'}
               </span>
               <button
                 type="button"
@@ -679,11 +749,15 @@ export function WorldView({
                     : 'bg-[var(--bg-inset)] border-[var(--gold-border-soft)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Усі ({countsByCategory[selectedCategory] ?? 0})
+                {isEn ? 'All' : 'Усі'} ({countsByCategory[selectedCategory] ?? 0})
               </button>
               {activeCategorySubtypes.map(({ subtype, depth }) => {
                 const active = selectedSubtype === subtype.code;
                 const count = countsBySubtype[subtype.code] ?? 0;
+                const localizedSubLabel = getLocalizedSubtypeDefLabel(
+                  subtype,
+                  lang
+                );
                 return (
                   <button
                     key={subtype.code}
@@ -695,7 +769,7 @@ export function WorldView({
                         : 'bg-[var(--bg-inset)] border-[var(--gold-border-soft)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {formatIndentedSubtypeLabel(subtype.label, depth)}{' '}
+                    {formatIndentedSubtypeLabel(localizedSubLabel, depth)}{' '}
                     <span className="opacity-70 tabular-nums">({count})</span>
                   </button>
                 );
@@ -713,14 +787,15 @@ export function WorldView({
                   <ArmillaryGlobeIcon className="w-7 h-7 text-[var(--gold-primary)]" />
                 </div>
                 <h2 className="font-display text-3xl font-semibold text-[var(--text-primary)]">
-                  Енциклопедія світу ще порожня
+                  {isEn
+                    ? 'World Encyclopedia is Empty'
+                    : 'Енциклопедія світу ще порожня'}
                 </h2>
                 <OrnamentalDivider className="w-40 mx-auto my-4" />
                 <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-md mx-auto mb-6">
-                  Зберігайте персонажів, локації з ієрархією, артефакти,
-                  організації та події локально на вашому ПК. За потреби
-                  розширюйте схему власними категоріями, підтипами, полями й
-                  довідниками рас та видів.
+                  {isEn
+                    ? 'Store characters, hierarchical locations, artifacts, organizations, and events locally on your PC. Expand the schema anytime with custom categories, subtypes, fields, and race/species registries.'
+                    : 'Зберігайте персонажів, локації з ієрархією, артефакти, організації та події локально на вашому ПК. За потреби розширюйте схему власними категоріями, підтипами, полями й довідниками рас та видів.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
@@ -729,7 +804,9 @@ export function WorldView({
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors"
                   >
                     <SlidersHorizontal className="w-4 h-4 text-[var(--gold-primary)]" />
-                    <span>Схема та довідники</span>
+                    <span>
+                      {isEn ? 'Schema & Registries' : 'Схема та довідники'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -737,7 +814,9 @@ export function WorldView({
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all shadow-sm"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Створити першу сутність</span>
+                    <span>
+                      {isEn ? 'Create First Entity' : 'Створити першу сутність'}
+                    </span>
                   </button>
                 </div>
               </OrnateCard>
@@ -746,12 +825,12 @@ export function WorldView({
             <div className="max-w-lg mx-auto py-10">
               <OrnateCard contentClassName="px-7 py-8 text-center">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Сутностей не знайдено
+                  {isEn ? 'No Entities Found' : 'Сутностей не знайдено'}
                 </h2>
                 <p className="text-sm text-[var(--text-secondary)] mt-2 mb-5">
-                  За поточними фільтрами або запитом збігів немає. Спробуйте
-                  змінити умови пошуку або створіть нову сутність у цій
-                  категорії.
+                  {isEn
+                    ? 'No matches for the current filters or search query. Try adjusting your search criteria or create a new entity in this category.'
+                    : 'За поточними фільтрами або запитом збігів немає. Спробуйте змінити умови пошуку або створіть нову сутність у цій категорії.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <button
@@ -759,7 +838,7 @@ export function WorldView({
                     onClick={resetFilters}
                     className="px-4 py-2 rounded-lg border border-[var(--gold-border-soft)] text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                   >
-                    Скинути фільтри
+                    {isEn ? 'Reset filters' : 'Скинути фільтри'}
                   </button>
                   <button
                     type="button"
@@ -767,7 +846,7 @@ export function WorldView({
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Створити сутність</span>
+                    <span>{isEn ? 'Create entity' : 'Створити сутність'}</span>
                   </button>
                 </div>
               </OrnateCard>
@@ -784,12 +863,14 @@ export function WorldView({
                 const isSelected = entity.id === activeEntityId;
                 const catLabel = getCategoryLabel(
                   entity.categoryCode,
-                  worldSchema
+                  worldSchema,
+                  lang
                 );
                 const subLabel = getSubtypeLabel(
                   entity.subtypeCode,
                   worldSchema,
-                  entity.categoryCode
+                  entity.categoryCode,
+                  lang
                 );
                 const parentEntity = entity.parentId
                   ? entitiesById.get(entity.parentId) ?? null
@@ -840,7 +921,11 @@ export function WorldView({
                         </h3>
                         {childCount > 0 && (
                           <span
-                            title={`Дочірніх сутностей: ${childCount}`}
+                            title={
+                              isEn
+                                ? `Child entities: ${childCount}`
+                                : `Дочірніх сутностей: ${childCount}`
+                            }
                             className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] shrink-0 pt-0.5 tabular-nums"
                           >
                             <FolderTree className="w-3 h-3 text-[var(--gold-primary)]" />
@@ -873,7 +958,9 @@ export function WorldView({
 
                       {parentEntity && (
                         <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] mt-1 truncate">
-                          <span className="opacity-75">У складі:</span>
+                          <span className="opacity-75">
+                            {isEn ? 'Part of:' : 'У складі:'}
+                          </span>
                           <span className="text-[var(--text-secondary)] truncate">
                             {parentEntity.name}
                           </span>
@@ -884,7 +971,7 @@ export function WorldView({
                       <p className="text-xs text-[var(--text-secondary)] mt-2 line-clamp-2 leading-relaxed">
                         {entity.summary.trim() || (
                           <span className="italic text-[var(--text-muted)]">
-                            Короткий опис ще не додано
+                            {isEn ? 'No summary added yet' : 'Короткий опис ще не додано'}
                           </span>
                         )}
                       </p>
@@ -896,7 +983,7 @@ export function WorldView({
                               key={persp}
                               className="px-2 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[10px] text-[var(--text-muted)]"
                             >
-                              {KNOWLEDGE_PERSPECTIVE_LABELS[persp]}
+                              {getKnowledgePerspectiveLabel(persp, lang)}
                             </span>
                           ))}
                         </div>
@@ -933,6 +1020,7 @@ export function WorldView({
           onDeleteRelation={onDeleteRelation}
           onRollbackChangelog={onRollbackChangelog}
           onOpenChapter={onOpenChapter}
+          showTechnicalDetails={showTechnicalDetails}
         />
       )}
 
@@ -943,6 +1031,7 @@ export function WorldView({
         initialRegistryTab={schemaInitialRegistryTab}
         schema={worldSchema}
         entities={worldEntities}
+        showTechnicalDetails={showTechnicalDetails}
         onClose={() => setSchemaManagerOpen(false)}
         onUpdateSchema={onUpdateSchema}
         onDeleteRegistryItem={onDeleteRegistryItem}

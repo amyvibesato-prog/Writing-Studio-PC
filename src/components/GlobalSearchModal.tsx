@@ -24,6 +24,8 @@ import {
   WorldCategoryIcon,
 } from './Icons';
 import { OrnateCard } from './OrnateCard';
+import { useI18n } from '../i18n/I18nContext';
+import type { TranslationKey } from '../i18n/uk';
 
 interface GlobalSearchModalProps {
   open: boolean;
@@ -45,11 +47,11 @@ interface GlobalSearchModalProps {
   onSelectRelation: (relationId: string, queryHint: string) => void;
 }
 
-const SCOPE_TABS: { id: GlobalSearchScope; label: string }[] = [
-  { id: 'all', label: 'Усе' },
-  { id: 'manuscript', label: 'Рукопис' },
-  { id: 'world', label: 'Світ' },
-  { id: 'relations', label: "Зв'язки" },
+const SCOPE_TABS: { id: GlobalSearchScope; labelKey: TranslationKey }[] = [
+  { id: 'all', labelKey: 'search.scopeAll' },
+  { id: 'manuscript', labelKey: 'search.scopeManuscript' },
+  { id: 'world', labelKey: 'search.scopeWorld' },
+  { id: 'relations', labelKey: 'search.scopeRelations' },
 ];
 
 export function GlobalSearchModal({
@@ -67,6 +69,7 @@ export function GlobalSearchModal({
   onSelectWorldEntity,
   onSelectRelation,
 }: GlobalSearchModalProps) {
+  const { lang, t } = useI18n();
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<GlobalSearchScope>('all');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -95,6 +98,7 @@ export function GlobalSearchModal({
         worldEntities,
         worldRelations,
         maxMatchesPerChapter: 3,
+        lang,
       }),
     [
       query,
@@ -105,6 +109,7 @@ export function GlobalSearchModal({
       worldSchema,
       worldEntities,
       worldRelations,
+      lang,
     ]
   );
 
@@ -190,7 +195,7 @@ export function GlobalSearchModal({
       }}
       role="dialog"
       aria-modal="true"
-      aria-label="Глобальний пошук по книзі"
+      aria-label={t('search.dialogAria')}
     >
       <div className="w-full max-w-2xl">
         <OrnateCard contentClassName="p-0 overflow-hidden flex flex-col max-h-[80vh]">
@@ -202,8 +207,8 @@ export function GlobalSearchModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Пошук по всій книзі: розділи, персонажі, локації, зв'язки…"
-              aria-label="Пошуковий запит по всій книзі"
+              placeholder={t('search.placeholder')}
+              aria-label={t('search.inputAria')}
               className="flex-1 min-w-0 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
             {query && (
@@ -213,8 +218,8 @@ export function GlobalSearchModal({
                   setQuery('');
                   inputRef.current?.focus();
                 }}
-                title="Очистити запит"
-                aria-label="Очистити запит"
+                title={t('search.clearQuery')}
+                aria-label={t('search.clearQuery')}
                 className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
               >
                 <X className="w-4 h-4" />
@@ -223,7 +228,7 @@ export function GlobalSearchModal({
             <button
               type="button"
               onClick={onClose}
-              title="Закрити (Esc)"
+              title={t('search.closeEsc')}
               className="px-2 py-1 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] text-[11px] font-code text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--gold-primary)] transition-colors"
             >
               Esc
@@ -247,7 +252,7 @@ export function GlobalSearchModal({
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent'
                     }`}
                   >
-                    <span>{tab.label}</span>
+                    <span>{t(tab.labelKey)}</span>
                     {query.trim().length > 0 && (
                       <span
                         className={`text-[11px] tabular-nums ${
@@ -266,7 +271,7 @@ export function GlobalSearchModal({
 
             {loadingChapters && (
               <span className="text-[11px] text-[var(--text-muted)]">
-                Індексація розділів…
+                {t('search.indexingChapters')}
               </span>
             )}
           </div>
@@ -280,22 +285,19 @@ export function GlobalSearchModal({
               <div className="px-6 py-10 text-center space-y-2">
                 <GlobalSearchIcon className="w-8 h-8 text-[var(--gold-primary)]/70 mx-auto" />
                 <div className="font-display text-lg font-medium text-[var(--text-primary)]">
-                  Глобальний пошук по книзі
+                  {t('search.emptyTitle')}
                 </div>
                 <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                  Введіть слово, ім&apos;я персонажа, назву локації або цитату,
-                  щоб миттєво знайти збіги в усіх розділах рукопису,
-                  енциклопедії світу та зв&apos;язках.
+                  {t('search.emptyDesc')}
                 </p>
               </div>
             ) : searchOutput.results.length === 0 ? (
               <div className="px-6 py-10 text-center space-y-1.5">
                 <div className="text-sm font-medium text-[var(--text-primary)]">
-                  За запитом «{query.trim()}» збігів не знайдено
+                  {t('search.noResultsTitle', { query: query.trim() })}
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Спробуйте інше слово або перемкніть фільтр розділу пошуку на
-                  «Усе».
+                  {t('search.noResultsDesc')}
                 </p>
               </div>
             ) : (
@@ -338,7 +340,9 @@ export function GlobalSearchModal({
                                 {item.chapterTitle}
                               </span>
                               <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[var(--gold-primary)]">
-                                Розділ • {item.partTitle}
+                                {t('search.badgeChapter', {
+                                  part: item.partTitle,
+                                })}
                               </span>
                             </>
                           )}
@@ -369,7 +373,9 @@ export function GlobalSearchModal({
                                 <span>{item.targetName}</span>
                               </span>
                               <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[var(--gold-primary)]">
-                                Зв&apos;язок • {item.relationLabel}
+                                {t('search.badgeRelation', {
+                                  relation: item.relationLabel,
+                                })}
                               </span>
                             </>
                           )}
@@ -415,19 +421,19 @@ export function GlobalSearchModal({
                 <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] font-code text-[var(--text-secondary)]">
                   ↓
                 </kbd>{' '}
-                навігація
+                {t('search.hintNavigate')}
               </span>
               <span>
                 <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] font-code text-[var(--text-secondary)]">
                   Enter
                 </kbd>{' '}
-                відкрити
+                {t('search.hintOpen')}
               </span>
               <span>
                 <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] font-code text-[var(--text-secondary)]">
                   Esc
                 </kbd>{' '}
-                закрити
+                {t('search.hintClose')}
               </span>
             </div>
             <span className="font-code text-[var(--text-muted)]">

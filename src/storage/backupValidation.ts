@@ -791,6 +791,9 @@ export function validateProjectSnapshot(
         selected_chapter_ids: selectedChapterIds,
         selected_category_codes: selectedCategoryCodes,
         include_relations: item.include_relations !== false,
+        ...(typeof item.include_chapter_text === 'boolean'
+          ? { include_chapter_text: item.include_chapter_text }
+          : {}),
         counts: {
           chapters:
             typeof rawCounts.chapters === 'number'

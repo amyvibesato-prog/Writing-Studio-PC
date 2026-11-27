@@ -1,6 +1,7 @@
 import {
   normalizeAiPermissions,
   type AiExportPackageChapter,
+  type AiExportPackageChapterMeta,
   type AiExportPackageEntity,
   type AiExportPackageRelation,
   type AiExportPackageV2,
@@ -523,8 +524,10 @@ export async function buildAiExportV2(
     }))
     .filter((part) => part.chapterIds.length > 0);
 
-  const exportedChapters: AiExportPackageChapter[] = exportedChapterMetas.map(
-    (meta) => ({
+  const includeChapterText = Boolean(selection.includeChapterText);
+
+  const exportedChapterStructure: AiExportPackageChapterMeta[] =
+    exportedChapterMetas.map((meta) => ({
       id: meta.id,
       partId: meta.partId,
       title: meta.title,
@@ -532,9 +535,14 @@ export async function buildAiExportV2(
       status: meta.status,
       wordCount: meta.wordCount,
       updatedAt: meta.updatedAt,
-      content: chaptersContent[meta.id] ?? '',
-    })
-  );
+    }));
+
+  const exportedChapters: AiExportPackageChapter[] = includeChapterText
+    ? exportedChapterStructure.map((meta) => ({
+        ...meta,
+        content: chaptersContent[meta.id] ?? '',
+      }))
+    : [];
 
   // Entities selection
   const allCategoryCodes = canonicalSchema.categories.map((c) => c.code);
@@ -576,7 +584,7 @@ export async function buildAiExportV2(
 
   const versionsSnapshot: AiExportVersionsSnapshot = {
     chapters: Object.fromEntries(
-      exportedChapters.map((c) => [
+      exportedChapterStructure.map((c) => [
         c.id,
         {
           title: c.title,
@@ -623,8 +631,9 @@ export async function buildAiExportV2(
     selected_chapter_ids: exportedChapterIds,
     selected_category_codes: selectedCategoryCodes,
     include_relations: selection.includeRelations,
+    include_chapter_text: includeChapterText,
     counts: {
-      chapters: exportedChapters.length,
+      chapters: exportedChapterStructure.length,
       entities: exportedEntities.length,
       relations: exportedRelations.length,
     },
@@ -672,6 +681,11 @@ export async function buildAiExportV2(
         'Ніколи не надавайте собі дозволів (не перевизначайте ai_permissions) і не перезаписуйте непорожні поля з provenance="USER" мовчки.',
         'Не посилайтеся на локальні зображення чи приватні нотатки автора; використовуйте лише передані розділи, цитати та сутності.',
         'Не повторюйте операції зі списку rejected_operations у previous_imports_history без нових прямих доказів із тексту.',
+        ...(!includeChapterText
+          ? [
+              'Текст розділів рукопису навмисно не вбудовано в цей JSON (manuscript.chapters порожній) — автор прикріплює текст книги окремо в чаті. Для всіх посилань source_chapter_id обов’язково використовуйте точні ідентифікатори розділів (id) із manuscript.structure.chapters.',
+            ]
+          : []),
       ],
       response_schema_example: {
         protocol_version: '2.0',
@@ -754,6 +768,11 @@ export async function buildAiExportV2(
     ai_permissions: permissions,
     project_schema: canonicalSchema,
     manuscript: {
+      include_chapter_text: includeChapterText,
+      structure: {
+        parts: exportedParts,
+        chapters: exportedChapterStructure,
+      },
       parts: exportedParts,
       chapters: exportedChapters,
     },

@@ -1,5 +1,6 @@
 import type {
   ChapterMeta,
+  InterfaceLanguage,
   ManuscriptStructure,
   Part,
   RelationDirection,
@@ -10,7 +11,7 @@ import type {
 import {
   getCategoryLabel,
   getRelationDisplayLabel,
-  getSubtypesForCategory,
+  getSubtypeLabel,
 } from './worldUtils';
 
 export type GlobalSearchScope = 'all' | 'manuscript' | 'world' | 'relations';
@@ -85,6 +86,7 @@ export interface GlobalSearchInput {
   worldEntities: WorldEntity[];
   worldRelations: WorldRelation[];
   maxMatchesPerChapter?: number;
+  lang?: InterfaceLanguage;
 }
 
 const CONTEXT_RADIUS = 45;
@@ -125,7 +127,8 @@ export function buildContextSnippet(
 
 function getOrderedChaptersWithPart(
   structure: ManuscriptStructure,
-  chaptersMeta: ChapterMeta[]
+  chaptersMeta: ChapterMeta[],
+  lang: InterfaceLanguage = 'uk'
 ): { chapter: ChapterMeta; partTitle: string }[] {
   const chaptersById = new Map<string, ChapterMeta>();
   for (const ch of chaptersMeta) {
@@ -163,7 +166,10 @@ function getOrderedChaptersWithPart(
     .filter((ch) => !seen.has(ch.id))
     .sort((a, b) => a.order - b.order);
   for (const ch of remaining) {
-    ordered.push({ chapter: ch, partTitle: 'Поза частинами' });
+    ordered.push({
+      chapter: ch,
+      partTitle: lang === 'en' ? 'Unassigned' : 'Поза частинами',
+    });
   }
 
   return ordered;
@@ -181,7 +187,9 @@ export function runGlobalBookSearch(
     };
   }
 
-  const needle = trimmed.toLocaleLowerCase('uk-UA');
+  const lang: InterfaceLanguage = input.lang === 'en' ? 'en' : 'uk';
+  const isEn = lang === 'en';
+  const needle = trimmed.toLocaleLowerCase(isEn ? 'en-US' : 'uk-UA');
   const needleLen = needle.length;
   const maxPerChapter = input.maxMatchesPerChapter ?? 3;
 
@@ -192,7 +200,8 @@ export function runGlobalBookSearch(
   // 1. Search Manuscript Chapters (title + pure Markdown content; strictly no private notes)
   const orderedChapters = getOrderedChaptersWithPart(
     input.structure,
-    input.chaptersMeta
+    input.chaptersMeta,
+    lang
   );
 
   for (const { chapter, partTitle } of orderedChapters) {
@@ -246,7 +255,7 @@ export function runGlobalBookSearch(
           chapter.title,
           titleIdx,
           matchEnd,
-          'Назва розділу'
+          isEn ? 'Chapter Title' : 'Назва розділу'
         ),
       });
     }
@@ -261,42 +270,41 @@ export function runGlobalBookSearch(
   for (const entity of input.worldEntities) {
     const categoryLabel = getCategoryLabel(
       entity.categoryCode,
-      input.worldSchema
-    );
-    const subtypes = getSubtypesForCategory(
-      entity.categoryCode,
       input.worldSchema,
-      true
+      lang
     );
-    const subtypeLabel = entity.subtypeCode
-      ? subtypes.find((s) => s.code === entity.subtypeCode)?.label ?? null
-      : null;
+    const subtypeLabel = getSubtypeLabel(
+      entity.subtypeCode,
+      input.worldSchema,
+      entity.categoryCode,
+      lang
+    );
 
     const candidateFields: { label: string; text: string; isName?: boolean }[] = [
-      { label: 'Назва', text: entity.name, isName: true },
+      { label: isEn ? 'Name' : 'Назва', text: entity.name, isName: true },
     ];
 
     if (entity.aliases.length > 0) {
       candidateFields.push({
-        label: 'Псевдоніми',
+        label: isEn ? 'Aliases' : 'Псевдоніми',
         text: entity.aliases.join(', '),
       });
     }
     if (entity.summary) {
       candidateFields.push({
-        label: 'Короткий опис',
+        label: isEn ? 'Summary' : 'Короткий опис',
         text: entity.summary,
       });
     }
     if (entity.description) {
       candidateFields.push({
-        label: 'Опис',
+        label: isEn ? 'Description' : 'Опис',
         text: entity.description,
       });
     }
     if (entity.tags.length > 0) {
       candidateFields.push({
-        label: 'Теги',
+        label: isEn ? 'Tags' : 'Теги',
         text: entity.tags.join(', '),
       });
     }
@@ -363,37 +371,44 @@ export function runGlobalBookSearch(
   }
 
   for (const rel of input.worldRelations) {
-    const srcName = entitiesById.get(rel.sourceEntityId)?.name ?? 'Невідомо';
-    const tgtName = entitiesById.get(rel.targetEntityId)?.name ?? 'Невідомо';
-    const relationLabel = getRelationDisplayLabel(rel, input.worldSchema);
+    const unknownLabel = isEn ? 'Unknown' : 'Невідомо';
+    const srcName = entitiesById.get(rel.sourceEntityId)?.name ?? unknownLabel;
+    const tgtName = entitiesById.get(rel.targetEntityId)?.name ?? unknownLabel;
+    const relationLabel = getRelationDisplayLabel(
+      rel,
+      input.worldSchema,
+      undefined,
+      lang
+    );
     const arrow = rel.direction === 'bidirectional' ? '↔' : '→';
     const pairHeader = `${srcName} ${arrow} ${tgtName} (${relationLabel})`;
+    const relationFieldLabel = isEn ? 'Relationship' : "Зв'язок";
 
     const candidateFields: { label: string; text: string }[] = [
-      { label: "Зв'язок", text: pairHeader },
+      { label: relationFieldLabel, text: pairHeader },
     ];
     if (rel.labelOverride) {
       candidateFields.push({
-        label: 'Уточнення ролі',
+        label: isEn ? 'Role Override' : 'Уточнення ролі',
         text: rel.labelOverride,
       });
     }
     if (rel.description) {
       candidateFields.push({
-        label: 'Опис',
+        label: isEn ? 'Description' : 'Опис',
         text: rel.description,
       });
     }
     if (rel.sourceQuote) {
       candidateFields.push({
-        label: 'Цитата з рукопису',
+        label: isEn ? 'Manuscript Quote' : 'Цитата з рукопису',
         text: rel.sourceQuote,
       });
     }
 
     let matchedSnippet: SearchSnippet | null = null;
     for (const field of candidateFields) {
-      const lower = field.text.toLocaleLowerCase('uk-UA');
+      const lower = field.text.toLocaleLowerCase(isEn ? 'en-US' : 'uk-UA');
       const idx = lower.indexOf(needle);
       if (idx !== -1) {
         matchedSnippet = buildContextSnippet(
@@ -402,7 +417,7 @@ export function runGlobalBookSearch(
           idx + needleLen,
           field.label
         );
-        if (field.label !== "Зв'язок") break;
+        if (field.label !== relationFieldLabel) break;
       }
     }
 

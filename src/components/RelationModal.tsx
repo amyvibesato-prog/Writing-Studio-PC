@@ -9,9 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  KNOWLEDGE_PERSPECTIVE_LABELS,
   KNOWLEDGE_PERSPECTIVE_ORDER,
-  RELATION_DIRECTION_LABELS,
   type ChapterMeta,
   type KnowledgePerspective,
   type RelationDirection,
@@ -20,6 +18,11 @@ import {
   type WorldRelation,
   type WorldSchema,
 } from '../types/models';
+import {
+  getKnowledgePerspectiveLabel,
+  getLocalizedRelationTypeDefLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 import { CustomSelect, type CustomSelectOption } from './CustomSelect';
 import { InterlockingRingsIcon } from './Icons';
 import { OrnateCard } from './OrnateCard';
@@ -62,11 +65,6 @@ interface RelationModalProps {
   onOpenRelationTypes?: () => void;
 }
 
-const DIRECTION_OPTIONS: CustomSelectOption[] = [
-  { value: 'directed', label: RELATION_DIRECTION_LABELS.directed },
-  { value: 'bidirectional', label: RELATION_DIRECTION_LABELS.bidirectional },
-];
-
 export function RelationModal({
   open,
   schema,
@@ -79,6 +77,21 @@ export function RelationModal({
   onSave,
   onOpenRelationTypes,
 }: RelationModalProps) {
+  const { lang, isEn } = useI18n();
+
+  const directionOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      {
+        value: 'directed',
+        label: isEn ? 'Directed (A → B)' : 'Спрямований (А → Б)',
+      },
+      {
+        value: 'bidirectional',
+        label: isEn ? 'Bidirectional (A ↔ B)' : 'Двосторонній (А ↔ Б)',
+      },
+    ],
+    [isEn]
+  );
   const availableTypes = useMemo(() => {
     const active = getOrderedRelationTypes(schema, false);
     if (
@@ -237,40 +250,48 @@ export function RelationModal({
 
   const relationTypeOptions = useMemo<CustomSelectOption[]>(
     () =>
-      availableTypes.map((rt) => ({
-        value: rt.code,
-        label: rt.archived ? `${rt.label} (архів)` : rt.label,
-      })),
-    [availableTypes]
+      availableTypes.map((rt) => {
+        const localizedLabel = getLocalizedRelationTypeDefLabel(rt, lang);
+        return {
+          value: rt.code,
+          label: rt.archived
+            ? `${localizedLabel} (${isEn ? 'archived' : 'архів'})`
+            : localizedLabel,
+        };
+      }),
+    [availableTypes, lang, isEn]
   );
 
   const sourceEntityOptions = useMemo<CustomSelectOption[]>(
     () =>
       validSourceEntities.map((e) => ({
         value: e.id,
-        label: `${e.name} (${getCategoryLabel(e.categoryCode, schema)})`,
+        label: `${e.name} (${getCategoryLabel(e.categoryCode, schema, lang)})`,
       })),
-    [validSourceEntities, schema]
+    [validSourceEntities, schema, lang]
   );
 
   const targetEntityOptions = useMemo<CustomSelectOption[]>(
     () =>
       validTargetEntities.map((e) => ({
         value: e.id,
-        label: `${e.name} (${getCategoryLabel(e.categoryCode, schema)})`,
+        label: `${e.name} (${getCategoryLabel(e.categoryCode, schema, lang)})`,
       })),
-    [validTargetEntities, schema]
+    [validTargetEntities, schema, lang]
   );
 
   const chapterOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: '', label: 'Без прив’язки до розділу' },
+      {
+        value: '',
+        label: isEn ? 'Not linked to a chapter' : 'Без прив’язки до розділу',
+      },
       ...chaptersMeta.map((ch) => ({
         value: ch.id,
         label: ch.title,
       })),
     ],
-    [chaptersMeta]
+    [chaptersMeta, isEn]
   );
 
   if (!open) return null;
@@ -346,18 +367,26 @@ export function RelationModal({
     e.preventDefault();
     if (!sourceEntityId) {
       setErrorMsg(
-        'Оберіть вихідну сутність або змініть тип зв’язку (для поточного типу немає сумісних вихідних сутностей).'
+        isEn
+          ? 'Select a source entity or change the relationship type (no compatible source entities for the current type).'
+          : 'Оберіть вихідну сутність або змініть тип зв’язку (для поточного типу немає сумісних вихідних сутностей).'
       );
       return;
     }
     if (!targetEntityId) {
       setErrorMsg(
-        'Оберіть цільову сутність або змініть тип зв’язку (для поточного типу немає сумісних цільових сутностей).'
+        isEn
+          ? 'Select a target entity or change the relationship type (no compatible target entities for the current type).'
+          : 'Оберіть цільову сутність або змініть тип зв’язку (для поточного типу немає сумісних цільових сутностей).'
       );
       return;
     }
     if (sourceEntityId === targetEntityId) {
-      setErrorMsg('Неможливо пов’язати сутність саму із собою.');
+      setErrorMsg(
+        isEn
+          ? 'Cannot link an entity to itself.'
+          : 'Неможливо пов’язати сутність саму із собою.'
+      );
       return;
     }
 
@@ -382,19 +411,23 @@ export function RelationModal({
   const sourceRestrictionHint =
     selectedTypeDef && selectedTypeDef.allowedSourceCategories.length > 0
       ? selectedTypeDef.allowedSourceCategories
-          .map((c) => getCategoryLabel(c, schema))
+          .map((c) => getCategoryLabel(c, schema, lang))
           .join(', ')
       : null;
 
   const targetRestrictionHint =
     selectedTypeDef && selectedTypeDef.allowedTargetCategories.length > 0
       ? selectedTypeDef.allowedTargetCategories
-          .map((c) => getCategoryLabel(c, schema))
+          .map((c) => getCategoryLabel(c, schema, lang))
           .join(', ')
       : null;
 
   const noValidPairing =
     validSourceEntities.length === 0 || validTargetEntities.length === 0;
+
+  const selectedTypeDisplayLabel = selectedTypeDef
+    ? getLocalizedRelationTypeDefLabel(selectedTypeDef, lang)
+    : relationTypeCode;
 
   return (
     <div
@@ -406,7 +439,15 @@ export function RelationModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={initialRelation ? "Редагувати зв'язок" : "Новий зв'язок"}
+        aria-label={
+          initialRelation
+            ? isEn
+              ? 'Edit Relationship'
+              : "Редагувати зв'язок"
+            : isEn
+              ? 'New Relationship'
+              : "Новий зв'язок"
+        }
         className="w-full max-w-2xl max-h-[90vh] flex flex-col"
       >
         <OrnateCard
@@ -421,17 +462,25 @@ export function RelationModal({
               </span>
               <div className="min-w-0">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)] leading-tight truncate">
-                  {initialRelation ? "Редагувати зв'язок" : "Новий зв'язок"}
+                  {initialRelation
+                    ? isEn
+                      ? 'Edit Relationship'
+                      : "Редагувати зв'язок"
+                    : isEn
+                      ? 'New Relationship'
+                      : "Новий зв'язок"}
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Пов&apos;яжіть сутності світу, вкажіть джерело в рукописі та зафіксуйте еволюцію зв&apos;язку
+                  {isEn
+                    ? 'Link world entities, specify the manuscript source, and record how the relationship evolves'
+                    : "Пов'яжіть сутності світу, вкажіть джерело в рукописі та зафіксуйте еволюцію зв'язку"}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрити"
+              aria-label={isEn ? 'Close' : 'Закрити'}
               className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
             >
               <X className="w-4 h-4" />
@@ -452,7 +501,7 @@ export function RelationModal({
                       htmlFor="rel-modal-type"
                       className="block text-[11px] font-medium text-[var(--text-muted)]"
                     >
-                      Тип зв&apos;язку
+                      {isEn ? 'Relationship Type' : "Тип зв'язку"}
                     </label>
                     {onOpenRelationTypes && (
                       <button
@@ -461,7 +510,7 @@ export function RelationModal({
                         className="inline-flex items-center gap-1 text-[11px] text-[var(--gold-primary)] hover:underline"
                       >
                         <SlidersHorizontal className="w-3 h-3" />
-                        <span>Типи</span>
+                        <span>{isEn ? 'Types' : 'Типи'}</span>
                       </button>
                     )}
                   </div>
@@ -469,7 +518,7 @@ export function RelationModal({
                     id="rel-modal-type"
                     value={relationTypeCode}
                     options={relationTypeOptions}
-                    ariaLabel="Тип зв'язку"
+                    ariaLabel={isEn ? 'Relationship type' : "Тип зв'язку"}
                     onChange={handleRelationTypeChange}
                   />
                 </div>
@@ -479,13 +528,15 @@ export function RelationModal({
                     htmlFor="rel-modal-direction"
                     className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                   >
-                    Напрямок зв&apos;язку
+                    {isEn ? 'Relationship Direction' : "Напрямок зв'язку"}
                   </label>
                   <CustomSelect
                     id="rel-modal-direction"
                     value={direction}
-                    options={DIRECTION_OPTIONS}
-                    ariaLabel="Напрямок зв'язку"
+                    options={directionOptions}
+                    ariaLabel={
+                      isEn ? 'Relationship direction' : "Напрямок зв'язку"
+                    }
                     onChange={(val) => setDirection(val as RelationDirection)}
                   />
                 </div>
@@ -498,20 +549,25 @@ export function RelationModal({
                     htmlFor="rel-modal-source"
                     className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                   >
-                    Вихідна сутність
+                    {isEn ? 'Source Entity' : 'Вихідна сутність'}
                   </label>
                   <CustomSelect
                     id="rel-modal-source"
                     value={sourceEntityId}
                     options={sourceEntityOptions}
-                    placeholder="Немає сумісних сутностей"
+                    placeholder={
+                      isEn
+                        ? 'No compatible entities'
+                        : 'Немає сумісних сутностей'
+                    }
                     disabled={sourceEntityOptions.length === 0}
-                    ariaLabel="Вихідна сутність"
+                    ariaLabel={isEn ? 'Source entity' : 'Вихідна сутність'}
                     onChange={handleSourceChange}
                   />
                   {sourceRestrictionHint && (
                     <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                      Дозволено: {sourceRestrictionHint}
+                      {isEn ? 'Allowed:' : 'Дозволено:'}{' '}
+                      {sourceRestrictionHint}
                     </p>
                   )}
                 </div>
@@ -521,15 +577,19 @@ export function RelationModal({
                     htmlFor="rel-modal-target"
                     className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                   >
-                    Цільова сутність
+                    {isEn ? 'Target Entity' : 'Цільова сутність'}
                   </label>
                   <CustomSelect
                     id="rel-modal-target"
                     value={targetEntityId}
                     options={targetEntityOptions}
-                    placeholder="Немає сумісних сутностей"
+                    placeholder={
+                      isEn
+                        ? 'No compatible entities'
+                        : 'Немає сумісних сутностей'
+                    }
                     disabled={targetEntityOptions.length === 0}
-                    ariaLabel="Цільова сутність"
+                    ariaLabel={isEn ? 'Target entity' : 'Цільова сутність'}
                     onChange={(val) => {
                       setTargetEntityId(val);
                       setErrorMsg('');
@@ -537,7 +597,8 @@ export function RelationModal({
                   />
                   {targetRestrictionHint && (
                     <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                      Дозволено: {targetRestrictionHint}
+                      {isEn ? 'Allowed:' : 'Дозволено:'}{' '}
+                      {targetRestrictionHint}
                     </p>
                   )}
                 </div>
@@ -548,9 +609,9 @@ export function RelationModal({
                 <div className="px-3.5 py-2.5 rounded-lg bg-[var(--danger-bg)] border border-[var(--danger-border)] text-xs text-[var(--danger-text)] flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
-                    Для типу «{selectedTypeDef?.label ?? relationTypeCode}» у
-                    світі бракує сумісних сутностей. Створіть відповідні
-                    сутності в розділі «Світ» або оберіть інший тип зв&apos;язку.
+                    {isEn
+                      ? `Not enough compatible entities in the world for type "${selectedTypeDisplayLabel}". Create matching entities in World or choose another relationship type.`
+                      : `Для типу «${selectedTypeDisplayLabel}» у світі бракує сумісних сутностей. Створіть відповідні сутності в розділі «Світ» або оберіть інший тип зв'язку.`}
                   </span>
                 </div>
               )}
@@ -562,7 +623,9 @@ export function RelationModal({
                     htmlFor="rel-modal-override"
                     className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                   >
-                    Уточнення назви (необов&apos;язково)
+                    {isEn
+                      ? 'Custom Label Override (optional)'
+                      : "Уточнення назви (необов'язково)"}
                   </label>
                   <input
                     id="rel-modal-override"
@@ -571,8 +634,12 @@ export function RelationModal({
                     onChange={(e) => setLabelOverride(e.target.value)}
                     placeholder={
                       selectedTypeDef
-                        ? `За замовчуванням: «${selectedTypeDef.label}»`
-                        : 'Напр.: Таємний союзник'
+                        ? isEn
+                          ? `Default: "${selectedTypeDisplayLabel}"`
+                          : `За замовчуванням: «${selectedTypeDisplayLabel}»`
+                        : isEn
+                          ? 'e.g. Secret Ally'
+                          : 'Напр.: Таємний союзник'
                     }
                     className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
                   />
@@ -583,14 +650,18 @@ export function RelationModal({
                     htmlFor="rel-modal-description"
                     className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                   >
-                    Опис зв&apos;язку
+                    {isEn ? 'Relationship Description' : "Опис зв'язку"}
                   </label>
                   <textarea
                     id="rel-modal-description"
                     rows={3}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Поясніть природу зв’язку, умови, приховані мотиви або сюжетне значення…"
+                    placeholder={
+                      isEn
+                        ? 'Explain the nature of the relationship, conditions, hidden motives, or plot significance…'
+                        : 'Поясніть природу зв’язку, умови, приховані мотиви або сюжетне значення…'
+                    }
                     className="w-full px-3 py-2 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 resize-y leading-relaxed"
                   />
                 </div>
@@ -600,10 +671,12 @@ export function RelationModal({
               <div className="pt-3 border-t border-[var(--gold-divider)]/70">
                 <div className="flex items-baseline justify-between gap-2 mb-2">
                   <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                    Перспективи знання
+                    {isEn ? 'Knowledge Perspectives' : 'Перспективи знання'}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)]">
-                    Хто знає про цей зв&apos;язок
+                    {isEn
+                      ? 'Who knows about this relationship'
+                      : "Хто знає про цей зв'язок"}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -621,7 +694,7 @@ export function RelationModal({
                             : 'bg-[var(--bg-inset)] border-[var(--gold-border-soft)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--gold-border)]'
                         }`}
                       >
-                        {KNOWLEDGE_PERSPECTIVE_LABELS[persp]}
+                        {getKnowledgePerspectiveLabel(persp, lang)}
                       </button>
                     );
                   })}
@@ -632,7 +705,11 @@ export function RelationModal({
               <div className="pt-3 border-t border-[var(--gold-divider)]/70 space-y-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--gold-primary)]">
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>Джерело в рукописі (необов&apos;язково)</span>
+                  <span>
+                    {isEn
+                      ? 'Manuscript Source (optional)'
+                      : "Джерело в рукописі (необов'язково)"}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -641,13 +718,13 @@ export function RelationModal({
                       htmlFor="rel-modal-chapter"
                       className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                     >
-                      Розділ-джерело
+                      {isEn ? 'Source Chapter' : 'Розділ-джерело'}
                     </label>
                     <CustomSelect
                       id="rel-modal-chapter"
                       value={sourceChapterId}
                       options={chapterOptions}
-                      ariaLabel="Розділ-джерело"
+                      ariaLabel={isEn ? 'Source chapter' : 'Розділ-джерело'}
                       onChange={setSourceChapterId}
                     />
                   </div>
@@ -657,14 +734,18 @@ export function RelationModal({
                       htmlFor="rel-modal-quote"
                       className="block text-[11px] font-medium text-[var(--text-muted)] mb-1"
                     >
-                      Цитата / згадка
+                      {isEn ? 'Quote / Mention' : 'Цитата / згадка'}
                     </label>
                     <input
                       id="rel-modal-quote"
                       type="text"
                       value={sourceQuote}
                       onChange={(e) => setSourceQuote(e.target.value)}
-                      placeholder="Коротка фраза або орієнтир зі сцени…"
+                      placeholder={
+                        isEn
+                          ? 'Brief phrase or reference from the scene…'
+                          : 'Коротка фраза або орієнтир зі сцени…'
+                      }
                       className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
                     />
                   </div>
@@ -677,7 +758,9 @@ export function RelationModal({
                   <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--gold-primary)]">
                     <Clock className="w-3.5 h-3.5" />
                     <span>
-                      Історія зміни зв&apos;язку ({history.length})
+                      {isEn
+                        ? `Relationship Evolution History (${history.length})`
+                        : `Історія зміни зв'язку (${history.length})`}
                     </span>
                   </div>
                 </div>
@@ -698,7 +781,9 @@ export function RelationModal({
                               {entry.note}
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)] tabular-nums">
-                              <span>{formatDateShortUk(entry.timestamp)}</span>
+                              <span>
+                                {formatDateShortUk(entry.timestamp, lang)}
+                              </span>
                               {ch && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -712,8 +797,16 @@ export function RelationModal({
                           <button
                             type="button"
                             onClick={() => handleDeleteHistoryEntry(entry.id)}
-                            title="Видалити запис історії"
-                            aria-label="Видалити запис історії"
+                            title={
+                              isEn
+                                ? 'Delete history entry'
+                                : 'Видалити запис історії'
+                            }
+                            aria-label={
+                              isEn
+                                ? 'Delete history entry'
+                                : 'Видалити запис історії'
+                            }
                             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors shrink-0"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -727,7 +820,7 @@ export function RelationModal({
                 {/* Quick Add Milestone Form */}
                 <div className="p-3 rounded-lg bg-[var(--bg-inset)]/60 border border-[var(--gold-border-soft)] space-y-2.5">
                   <div className="text-[11px] font-medium text-[var(--text-muted)]">
-                    Додати етап змін
+                    {isEn ? 'Add Evolution Milestone' : 'Додати етап змін'}
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
@@ -740,13 +833,21 @@ export function RelationModal({
                           handleAddHistoryEntry();
                         }
                       }}
-                      placeholder="Напр.: Посварилися після облоги фортеці…"
+                      placeholder={
+                        isEn
+                          ? 'e.g. Quarreled after the siege of the fortress…'
+                          : 'Напр.: Посварилися після облоги фортеці…'
+                      }
                       className="h-10 box-border flex-1 px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
                     />
                     <CustomSelect
                       value={newHistoryChapterId}
                       options={chapterOptions}
-                      ariaLabel="Розділ для запису історії"
+                      ariaLabel={
+                        isEn
+                          ? 'Chapter for history entry'
+                          : 'Розділ для запису історії'
+                      }
                       onChange={setNewHistoryChapterId}
                       className="sm:w-[200px] shrink-0"
                     />
@@ -757,7 +858,7 @@ export function RelationModal({
                       className="h-10 px-3 rounded-lg border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--gold-primary)] disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Додати</span>
+                      <span>{isEn ? 'Add' : 'Додати'}</span>
                     </button>
                   </div>
                 </div>
@@ -766,11 +867,13 @@ export function RelationModal({
               {initialRelation && (
                 <div className="pt-2 border-t border-[var(--gold-divider)]/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] tabular-nums">
                   <span>
-                    Версія {initialRelation.version} · Створено:{' '}
-                    {formatDateShortUk(initialRelation.createdAt)}
+                    {isEn ? 'Version' : 'Версія'} {initialRelation.version} ·{' '}
+                    {isEn ? 'Created:' : 'Створено:'}{' '}
+                    {formatDateShortUk(initialRelation.createdAt, lang)}
                   </span>
                   <span>
-                    Змінено: {formatRelativeDateTimeUk(initialRelation.updatedAt)}
+                    {isEn ? 'Updated:' : 'Змінено:'}{' '}
+                    {formatRelativeDateTimeUk(initialRelation.updatedAt, lang)}
                   </span>
                 </div>
               )}
@@ -787,14 +890,20 @@ export function RelationModal({
                 onClick={onClose}
                 className="px-4 py-2 rounded-lg border border-[var(--gold-border-soft)] text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
               >
-                Скасувати
+                {isEn ? 'Cancel' : 'Скасувати'}
               </button>
               <button
                 type="submit"
                 disabled={noValidPairing}
                 className="px-5 py-2 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 disabled:opacity-45 transition-all shadow-sm"
               >
-                {initialRelation ? 'Зберегти зміни' : "Створити зв'язок"}
+                {initialRelation
+                  ? isEn
+                    ? 'Save Changes'
+                    : 'Зберегти зміни'
+                  : isEn
+                    ? 'Create Relationship'
+                    : "Створити зв'язок"}
               </button>
             </div>
           </form>

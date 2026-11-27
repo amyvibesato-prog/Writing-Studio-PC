@@ -12,6 +12,7 @@ import {
   Sparkles,
   Type,
 } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 
 export interface ManuscriptContextMenuProps {
   open: boolean;
@@ -66,6 +67,8 @@ export function ManuscriptContextMenu({
   onCut,
   onPaste,
 }: ManuscriptContextMenuProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const menuRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -154,7 +157,7 @@ export function ManuscriptContextMenu({
     <div
       ref={menuRef}
       role="menu"
-      aria-label="Контекстне меню рукопису"
+      aria-label={isEn ? 'Manuscript context menu' : 'Контекстне меню рукопису'}
       onMouseDown={(e) => {
         // Keep active textarea text selection / cursor position completely intact
         e.preventDefault();
@@ -166,7 +169,9 @@ export function ManuscriptContextMenu({
       {/* Group 0 (Desktop Electron only): Орфографія */}
       {hasSpellcheck && (
         <>
-          <div className={sectionTitleClass}>Орфографія</div>
+          <div className={sectionTitleClass}>
+            {isEn ? 'Spelling' : 'Орфографія'}
+          </div>
           <div className="space-y-0.5">
             {visibleSuggestions.length > 0 ? (
               visibleSuggestions.map((word, idx) => (
@@ -188,7 +193,7 @@ export function ManuscriptContextMenu({
               ))
             ) : (
               <div className="px-2.5 py-1 text-[11px] text-[var(--text-muted)] italic">
-                Немає варіантів заміни
+                {isEn ? 'No suggestions available' : 'Немає варіантів заміни'}
               </div>
             )}
 
@@ -204,7 +209,9 @@ export function ManuscriptContextMenu({
               <span className="flex items-center gap-2 min-w-0">
                 <BookPlus className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
                 <span className="truncate">
-                  Додати «{cleanMisspelledWord}» до словника
+                  {isEn
+                    ? `Add “${cleanMisspelledWord}” to dictionary`
+                    : `Додати «${cleanMisspelledWord}» до словника`}
                 </span>
               </span>
             </button>
@@ -215,7 +222,9 @@ export function ManuscriptContextMenu({
       )}
 
       {/* Group 1: Письменницька типографіка */}
-      <div className={sectionTitleClass}>Письменницька типографіка</div>
+      <div className={sectionTitleClass}>
+        {isEn ? 'Writer’s Typography' : 'Письменницька типографіка'}
+      </div>
       <div className="space-y-0.5">
         <button
           type="button"
@@ -229,7 +238,13 @@ export function ManuscriptContextMenu({
               «»
             </span>
             <span className="truncate">
-              {hasSelection ? 'Огорнути в «…»' : 'Вставити « »'}
+              {hasSelection
+                ? isEn
+                  ? 'Wrap in «…»'
+                  : 'Огорнути в «…»'
+                : isEn
+                ? 'Insert « »'
+                : 'Вставити « »'}
             </span>
           </span>
         </button>
@@ -246,7 +261,13 @@ export function ManuscriptContextMenu({
               „“
             </span>
             <span className="truncate">
-              {hasSelection ? 'Огорнути в „…“' : 'Вставити „ “'}
+              {hasSelection
+                ? isEn
+                  ? 'Wrap in „…“'
+                  : 'Огорнути в „…“'
+                : isEn
+                ? 'Insert „ “'
+                : 'Вставити „ “'}
             </span>
           </span>
         </button>
@@ -262,7 +283,11 @@ export function ManuscriptContextMenu({
             <Heading3 className="w-4 h-4 ml-0.5 text-[var(--gold-primary)] shrink-0" />
             <span className="truncate">
               {hasSelection
-                ? 'Зробити підзаголовком (### )'
+                ? isEn
+                  ? 'Make Subheading (### )'
+                  : 'Зробити підзаголовком (### )'
+                : isEn
+                ? 'Subheading (### )'
                 : 'Підзаголовок (### )'}
             </span>
           </span>
@@ -277,7 +302,9 @@ export function ManuscriptContextMenu({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">Роздільник сцени (* * *)</span>
+            <span className="truncate">
+              {isEn ? 'Scene Break (* * *)' : 'Роздільник сцени (* * *)'}
+            </span>
           </span>
         </button>
 
@@ -290,7 +317,11 @@ export function ManuscriptContextMenu({
             onClick={() => runAction(onInsertEmDash)}
             title={
               hasSelection
-                ? 'Замінити виділення на довге тире (—)'
+                ? isEn
+                  ? 'Replace selection with em dash (—)'
+                  : 'Замінити виділення на довге тире (—)'
+                : isEn
+                ? 'Insert em dash (—)'
                 : 'Вставити довге тире (—)'
             }
             className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-primary)] transition-colors"
@@ -299,7 +330,7 @@ export function ManuscriptContextMenu({
               —
             </span>
             <span className="text-[11px] text-[var(--text-secondary)]">
-              Тире
+              {isEn ? 'Em Dash' : 'Тире'}
             </span>
           </button>
 
@@ -310,7 +341,11 @@ export function ManuscriptContextMenu({
             onClick={() => runAction(onInsertEllipsis)}
             title={
               hasSelection
-                ? 'Замінити виділення на три крапки (…)'
+                ? isEn
+                  ? 'Replace selection with ellipsis (…)'
+                  : 'Замінити виділення на три крапки (…)'
+                : isEn
+                ? 'Insert ellipsis (…)'
                 : 'Вставити три крапки (…)'
             }
             className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-primary)] transition-colors"
@@ -319,7 +354,7 @@ export function ManuscriptContextMenu({
               …
             </span>
             <span className="text-[11px] text-[var(--text-secondary)]">
-              Три крапки
+              {isEn ? 'Ellipsis' : 'Три крапки'}
             </span>
           </button>
         </div>
@@ -328,7 +363,9 @@ export function ManuscriptContextMenu({
       <div className="my-1.5 border-t border-[var(--gold-divider)]/70" />
 
       {/* Group 2: Рукопис */}
-      <div className={sectionTitleClass}>Рукопис</div>
+      <div className={sectionTitleClass}>
+        {isEn ? 'Manuscript' : 'Рукопис'}
+      </div>
       <div className="space-y-0.5">
         <button
           type="button"
@@ -340,7 +377,9 @@ export function ManuscriptContextMenu({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Bookmark className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">+ Нотатка до фрагмента</span>
+            <span className="truncate">
+              {isEn ? '+ Fragment Note' : '+ Нотатка до фрагмента'}
+            </span>
           </span>
         </button>
 
@@ -354,7 +393,9 @@ export function ManuscriptContextMenu({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Search className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">Знайти в розділі</span>
+            <span className="truncate">
+              {isEn ? 'Find in Chapter' : 'Знайти в розділі'}
+            </span>
           </span>
           <span className="text-[10px] font-code text-[var(--text-muted)] shrink-0">
             {searchHotkeyLabel}
@@ -370,7 +411,9 @@ export function ManuscriptContextMenu({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Type className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">Меню типографіки</span>
+            <span className="truncate">
+              {isEn ? 'Typography Menu' : 'Меню типографіки'}
+            </span>
           </span>
           <span className="text-[10px] font-code text-[var(--text-muted)] shrink-0">
             {typographyHotkeyLabel}
@@ -381,7 +424,9 @@ export function ManuscriptContextMenu({
       <div className="my-1.5 border-t border-[var(--gold-divider)]/70" />
 
       {/* Group 3: Буфер обміну */}
-      <div className={sectionTitleClass}>Буфер обміну</div>
+      <div className={sectionTitleClass}>
+        {isEn ? 'Clipboard' : 'Буфер обміну'}
+      </div>
       <div className="space-y-0.5">
         <button
           type="button"
@@ -393,7 +438,7 @@ export function ManuscriptContextMenu({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Copy className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">Копіювати</span>
+            <span className="truncate">{isEn ? 'Copy' : 'Копіювати'}</span>
           </span>
           <span className="text-[10px] font-code text-[var(--text-muted)] shrink-0">
             Ctrl+C
@@ -410,7 +455,7 @@ export function ManuscriptContextMenu({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Scissors className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">Вирізати</span>
+            <span className="truncate">{isEn ? 'Cut' : 'Вирізати'}</span>
           </span>
           <span className="text-[10px] font-code text-[var(--text-muted)] shrink-0">
             Ctrl+X
@@ -426,7 +471,7 @@ export function ManuscriptContextMenu({
         >
           <span className="flex items-center gap-2 min-w-0">
             <ClipboardPaste className="w-3.5 h-3.5 ml-0.5 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">Вставити</span>
+            <span className="truncate">{isEn ? 'Paste' : 'Вставити'}</span>
           </span>
           <span className="text-[10px] font-code text-[var(--text-muted)] shrink-0">
             Ctrl+V

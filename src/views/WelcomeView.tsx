@@ -3,6 +3,7 @@ import { FolderOpen, Plus, Upload, FileUp, Moon, Sun } from 'lucide-react';
 import { AtmosphericBannerBg, QuillIcon, OrnamentalDivider } from '../components/Icons';
 import { OrnateCard } from '../components/OrnateCard';
 import type { EditorTheme } from '../types/models';
+import { useI18n } from '../i18n/I18nContext';
 
 interface WelcomeViewProps {
   theme: EditorTheme;
@@ -23,6 +24,15 @@ export function WelcomeView({
   onRestoreJson,
   storageLabel,
 }: WelcomeViewProps) {
+  const { t } = useI18n();
+
+  const localizedStorageLabel =
+    storageLabel === 'Локальна папка'
+      ? t('storage.localFolder')
+      : storageLabel === 'Сховище браузера'
+      ? t('storage.browserStorage')
+      : storageLabel;
+
   return (
     <div className="relative min-h-screen w-full flex flex-col items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden px-6 py-10">
       <div className="absolute inset-x-0 top-0 h-72">
@@ -31,12 +41,18 @@ export function WelcomeView({
 
       {/* Top-right theme switcher */}
       <div className="absolute top-5 right-6 z-20 flex items-center gap-3">
-        <span className="text-xs text-[var(--text-muted)]">{storageLabel}</span>
+        <span className="text-xs text-[var(--text-muted)]">
+          {localizedStorageLabel}
+        </span>
         <button
           type="button"
           onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Увімкнути світлу тему' : 'Увімкнути темну тему'}
-          aria-label="Перемкнути тему оформлення"
+          title={
+            theme === 'dark'
+              ? t('welcome.switchThemeToLight')
+              : t('welcome.switchThemeToDark')
+          }
+          aria-label={t('welcome.switchThemeAria')}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-border)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
         >
           {theme === 'dark' ? (
@@ -44,7 +60,11 @@ export function WelcomeView({
           ) : (
             <Sun className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
           )}
-          <span>{theme === 'dark' ? 'Темна' : 'Світла'}</span>
+          <span>
+            {theme === 'dark'
+              ? t('welcome.themeDark')
+              : t('welcome.themeLight')}
+          </span>
         </button>
       </div>
 
@@ -55,10 +75,10 @@ export function WelcomeView({
               <QuillIcon className="w-7 h-7 text-[var(--gold-primary)]" />
             </div>
             <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-wide text-[var(--text-primary)]">
-              Writing Studio PC
+              {t('app.title')}
             </h1>
             <p className="text-sm sm:text-base text-[var(--text-muted)] mt-2 max-w-md">
-              Офлайн-майстерня письменника. Ваші книги, розділи та нотатки зберігаються лише локально на вашому пристрої.
+              {t('welcome.subtitle')}
             </p>
             <OrnamentalDivider className="w-48 mt-5" />
           </div>
@@ -73,9 +93,11 @@ export function WelcomeView({
                 <Plus className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold">Створити нову книгу</div>
+                <div className="text-sm font-semibold">
+                  {t('welcome.createBookTitle')}
+                </div>
                 <div className="text-xs opacity-80 mt-0.5">
-                  Почати чистий рукопис із нуля
+                  {t('welcome.createBookDesc')}
                 </div>
               </div>
             </button>
@@ -90,10 +112,10 @@ export function WelcomeView({
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-medium text-[var(--text-primary)]">
-                  Імпортувати рукопис (.md)
+                  {t('welcome.importMdTitle')}
                 </div>
                 <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                  Автоматичний поділ за заголовками ##
+                  {t('welcome.importMdDesc')}
                 </div>
               </div>
             </button>
@@ -108,10 +130,10 @@ export function WelcomeView({
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-medium text-[var(--text-primary)]">
-                  Відкрити локальну папку
+                  {t('welcome.openFolderTitle')}
                 </div>
                 <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                  Пряма робота з файлами на ПК
+                  {t('welcome.openFolderDesc')}
                 </div>
               </div>
             </button>
@@ -126,10 +148,10 @@ export function WelcomeView({
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-medium text-[var(--text-primary)]">
-                  Відновити з JSON
+                  {t('welcome.restoreJsonTitle')}
                 </div>
                 <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                  Завантажити резервну копію проєкту
+                  {t('welcome.restoreJsonDesc')}
                 </div>
               </div>
             </button>

@@ -20,6 +20,7 @@ import type {
   WorldSchema,
 } from '../types/models';
 import { WorldCategoryIcon } from './Icons';
+import { useI18n } from '../i18n/I18nContext';
 import {
   getCategoryLabel,
   getRelationDisplayLabel,
@@ -192,6 +193,7 @@ export function RelationsGraph({
   onEditRelation,
   onDeleteRelation,
 }: RelationsGraphProps) {
+  const { lang, isEn } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 900, height: 560 });
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -320,11 +322,11 @@ export function RelationsGraph({
           pathD,
           labelX,
           labelY,
-          label: getRelationDisplayLabel(rel, schema),
+          label: getRelationDisplayLabel(rel, schema, undefined, lang),
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [relations, layout, schema]);
+  }, [relations, layout, schema, lang]);
 
   const highlightedNodeIds = useMemo(() => {
     const set = new Set<string>();
@@ -436,7 +438,11 @@ export function RelationsGraph({
           }
         }}
         role="img"
-        aria-label="Інтерактивна карта зв'язків світу"
+        aria-label={
+          isEn
+            ? 'Interactive world relationships graph'
+            : "Інтерактивна карта зв'язків світу"
+        }
       >
         <defs>
           <pattern
@@ -643,7 +649,7 @@ export function RelationsGraph({
                     fill={textMuted}
                   >
                     {truncateLabel(
-                      getCategoryLabel(entity.categoryCode, schema),
+                      getCategoryLabel(entity.categoryCode, schema, lang),
                       20
                     )}
                   </text>
@@ -660,8 +666,10 @@ export function RelationsGraph({
           <button
             type="button"
             onClick={() => handleZoomBy(0.2)}
-            title="Збільшити"
-            aria-label="Збільшити масштаб карти"
+            title={isEn ? 'Zoom in' : 'Збільшити'}
+            aria-label={
+              isEn ? 'Zoom in on graph' : 'Збільшити масштаб карти'
+            }
             className="p-2 text-[var(--text-secondary)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <ZoomIn className="w-4 h-4" />
@@ -672,8 +680,10 @@ export function RelationsGraph({
           <button
             type="button"
             onClick={() => handleZoomBy(-0.2)}
-            title="Зменшити"
-            aria-label="Зменшити масштаб карти"
+            title={isEn ? 'Zoom out' : 'Зменшити'}
+            aria-label={
+              isEn ? 'Zoom out on graph' : 'Зменшити масштаб карти'
+            }
             className="p-2 text-[var(--text-secondary)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <ZoomOut className="w-4 h-4" />
@@ -681,25 +691,35 @@ export function RelationsGraph({
           <button
             type="button"
             onClick={handleResetView}
-            title="Скинути вигляд"
-            aria-label="Скинути масштаб та позицію"
+            title={isEn ? 'Reset view' : 'Скинути вигляд'}
+            aria-label={
+              isEn
+                ? 'Reset zoom and pan position'
+                : 'Скинути масштаб та позицію'
+            }
             className="px-2.5 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] border-l border-[var(--gold-divider)]/60 transition-colors inline-flex items-center gap-1"
           >
             <Maximize2 className="w-3.5 h-3.5" />
-            <span>Скинути</span>
+            <span>{isEn ? 'Reset' : 'Скинути'}</span>
           </button>
         </div>
       </div>
 
       {/* Bottom-Left Hint */}
       <div className="absolute bottom-3 left-3 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)]/90 border border-[var(--gold-border-soft)] text-[11px] text-[var(--text-muted)] pointer-events-none">
-        Перетягуйте фон для панорамування · Коліщатко для масштабу · Клікніть вузол або лінію для деталей
+        {isEn
+          ? 'Drag background to pan · Scroll wheel to zoom · Click a node or edge for details'
+          : 'Перетягуйте фон для панорамування · Коліщатко для масштабу · Клікніть вузол або лінію для деталей'}
       </div>
 
       {/* Side Detail Card: Focused Entity Node */}
       {selectedEntity && (
         <aside
-          aria-label="Деталі обраної сутності на карті"
+          aria-label={
+            isEn
+              ? 'Selected entity details on graph'
+              : 'Деталі обраної сутності на карті'
+          }
           className="absolute top-3 right-3 bottom-3 w-[300px] max-w-[85%] rounded-lg bg-[var(--bg-surface)]/95 border border-[var(--gold-border)] shadow-xl flex flex-col overflow-hidden z-20"
         >
           <div className="px-4 py-3 border-b border-[var(--gold-divider)] flex items-start justify-between gap-2 bg-[var(--bg-sidebar)]/70">
@@ -715,14 +735,14 @@ export function RelationsGraph({
                   {selectedEntity.name}
                 </h3>
                 <div className="text-xs text-[var(--gold-primary)] truncate">
-                  {getCategoryLabel(selectedEntity.categoryCode, schema)}
+                  {getCategoryLabel(selectedEntity.categoryCode, schema, lang)}
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setSelectedNodeId(null)}
-              aria-label="Закрити панель вузла"
+              aria-label={isEn ? 'Close node panel' : 'Закрити панель вузла'}
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <X className="w-4 h-4" />
@@ -743,7 +763,7 @@ export function RelationsGraph({
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] text-xs text-[var(--text-primary)] transition-colors whitespace-nowrap"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                <span>Відкрити в Світі</span>
+                <span>{isEn ? 'Open in World' : 'Відкрити в Світі'}</span>
               </button>
               <button
                 type="button"
@@ -751,20 +771,24 @@ export function RelationsGraph({
                 className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 transition-all whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Зв&apos;язок</span>
+                <span>{isEn ? 'Link' : "Зв'язок"}</span>
               </button>
             </div>
 
             <div className="pt-2 border-t border-[var(--gold-divider)]/70">
               <div className="text-[11px] font-medium text-[var(--text-muted)] mb-2 tabular-nums">
-                Пов&apos;язані ({selectedEntityRelations.length}{' '}
-                {pluralizeUk(
-                  selectedEntityRelations.length,
-                  "зв'язок",
-                  "зв'язки",
-                  "зв'язків"
-                )}
-                )
+                {isEn
+                  ? `Linked (${selectedEntityRelations.length} ${
+                      selectedEntityRelations.length === 1
+                        ? 'relationship'
+                        : 'relationships'
+                    })`
+                  : `Пов'язані (${selectedEntityRelations.length} ${pluralizeUk(
+                      selectedEntityRelations.length,
+                      "зв'язок",
+                      "зв'язки",
+                      "зв'язків"
+                    )})`}
               </div>
               <ul className="space-y-1.5">
                 {selectedEntityRelations.map((rel) => {
@@ -777,7 +801,8 @@ export function RelationsGraph({
                   const relLabel = getRelationDisplayLabel(
                     rel,
                     schema,
-                    selectedEntity.id
+                    selectedEntity.id,
+                    lang
                   );
                   return (
                     <li
@@ -795,8 +820,12 @@ export function RelationsGraph({
                         <button
                           type="button"
                           onClick={() => onEditRelation(rel)}
-                          title="Редагувати зв'язок"
-                          aria-label="Редагувати зв'язок"
+                          title={
+                            isEn ? 'Edit relationship' : "Редагувати зв'язок"
+                          }
+                          aria-label={
+                            isEn ? 'Edit relationship' : "Редагувати зв'язок"
+                          }
                           className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] shrink-0"
                         >
                           <Edit3 className="w-3 h-3" />
@@ -817,7 +846,11 @@ export function RelationsGraph({
       {/* Side Detail Card: Focused Relation Edge */}
       {selectedRelation && (
         <aside
-          aria-label="Деталі обраного зв'язку на карті"
+          aria-label={
+            isEn
+              ? 'Selected relationship details on graph'
+              : "Деталі обраного зв'язку на карті"
+          }
           className="absolute top-3 right-3 w-[310px] max-w-[85%] rounded-lg bg-[var(--bg-surface)]/95 border border-[var(--gold-border)] shadow-xl flex flex-col overflow-hidden z-20"
         >
           <div className="px-4 py-3 border-b border-[var(--gold-divider)] flex items-center justify-between gap-2 bg-[var(--bg-sidebar)]/70">
@@ -828,13 +861,22 @@ export function RelationsGraph({
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               )}
               <span className="truncate">
-                {getRelationDisplayLabel(selectedRelation, schema)}
+                {getRelationDisplayLabel(
+                  selectedRelation,
+                  schema,
+                  undefined,
+                  lang
+                )}
               </span>
             </span>
             <button
               type="button"
               onClick={() => setSelectedRelationId(null)}
-              aria-label="Закрити деталі зв'язку"
+              aria-label={
+                isEn
+                  ? 'Close relationship details'
+                  : "Закрити деталі зв'язку"
+              }
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
             >
               <X className="w-4 h-4" />
@@ -851,7 +893,7 @@ export function RelationsGraph({
                 className="font-display font-semibold text-[var(--text-primary)] hover:text-[var(--gold-primary)] hover:underline"
               >
                 {entitiesById.get(selectedRelation.sourceEntityId)?.name ??
-                  'Сутність'}
+                  (isEn ? 'Entity' : 'Сутність')}
               </button>
               <span className="text-[var(--gold-primary)]" aria-hidden="true">
                 {selectedRelation.direction === 'bidirectional' ? '↔' : '→'}
@@ -864,7 +906,7 @@ export function RelationsGraph({
                 className="font-display font-semibold text-[var(--text-primary)] hover:text-[var(--gold-primary)] hover:underline"
               >
                 {entitiesById.get(selectedRelation.targetEntityId)?.name ??
-                  'Сутність'}
+                  (isEn ? 'Entity' : 'Сутність')}
               </button>
             </div>
 
@@ -903,7 +945,7 @@ export function RelationsGraph({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] text-[var(--text-primary)] transition-colors"
               >
                 <Edit3 className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                <span>Редагувати</span>
+                <span>{isEn ? 'Edit' : 'Редагувати'}</span>
               </button>
               <button
                 type="button"
@@ -911,7 +953,7 @@ export function RelationsGraph({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)] hover:brightness-105 transition-all"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Видалити</span>
+                <span>{isEn ? 'Delete' : 'Видалити'}</span>
               </button>
             </div>
           </div>

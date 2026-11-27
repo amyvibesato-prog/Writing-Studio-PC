@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, AlertCircle, CheckCircle2, Info, AlertTriangle } from 'lucide-react';
 import type { ToastNotice } from '../types/models';
+import { useI18n } from '../i18n/I18nContext';
 
 interface ToastContainerProps {
   toasts: ToastNotice[];
@@ -8,13 +9,15 @@ interface ToastContainerProps {
 }
 
 export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   if (toasts.length === 0) return null;
 
   return (
     <div
       className="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-md w-[calc(100vw-2rem)] pointer-events-none"
       role="region"
-      aria-label="Сповіщення"
+      aria-label={isEn ? 'Notifications' : 'Сповіщення'}
     >
       {toasts.map((toast) => {
         const icon =
@@ -30,12 +33,20 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
 
         const label =
           toast.kind === 'error'
-            ? 'Помилка'
+            ? isEn
+              ? 'Error'
+              : 'Помилка'
             : toast.kind === 'warning'
-              ? 'Увага'
+              ? isEn
+                ? 'Warning'
+                : 'Увага'
               : toast.kind === 'success'
-                ? 'Готово'
-                : 'Інформація';
+                ? isEn
+                  ? 'Done'
+                  : 'Готово'
+                : isEn
+                  ? 'Info'
+                  : 'Інформація';
 
         return (
           <div
@@ -55,7 +66,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
-              aria-label="Закрити сповіщення"
+              aria-label={isEn ? 'Close notification' : 'Закрити сповіщення'}
               className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
             >
               <X className="w-3.5 h-3.5" />

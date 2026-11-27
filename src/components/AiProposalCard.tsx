@@ -36,6 +36,13 @@ import {
   parseCommaSeparatedList,
 } from '../utils/worldUtils';
 import { formatDateShortUk, formatTimeShortUk } from '../utils/textMetrics';
+import {
+  getLocalizedFieldLabel,
+  getLocalizedProvenanceLabel,
+  getLocalizedRelationTypeDefLabel,
+  getLocalizedSubtypeDefLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 
 interface AiProposalCardProps {
   proposal: AiProposal;
@@ -62,6 +69,32 @@ const FACT_TYPE_BADGE_CLASSES: Record<AiFactType, string> = {
     'border-[#D49B4B]/45 bg-[#D49B4B]/12 text-[#DDA95F]',
 };
 
+const AI_FACT_TYPE_LABELS_EN: Record<AiFactType, string> = {
+  DIRECT_FACT: 'Direct fact',
+  INFERENCE: 'Inference',
+  SUPPLEMENT: 'Supplement',
+};
+
+const AI_OPERATION_TYPE_LABELS_EN: Record<AiProposal['type'], string> = {
+  CREATE_ENTITY: 'New entity',
+  UPDATE_ENTITY_FIELD: 'Field update',
+  CREATE_RELATION: 'New relationship',
+  UPDATE_RELATION: 'Relationship update',
+};
+
+const AI_PROPOSAL_STATUS_LABELS_EN: Record<AiProposal['status'], string> = {
+  PENDING: 'Pending review',
+  ACCEPTED: 'Accepted',
+  EDITED_ACCEPTED: 'Edited & accepted',
+  REJECTED: 'Rejected',
+  POSTPONED: 'Postponed',
+};
+
+const RELATION_DIRECTION_LABELS_EN: Record<RelationDirection, string> = {
+  directed: 'Directed (A → B)',
+  bidirectional: 'Bidirectional (A ↔ B)',
+};
+
 export function AiProposalCard({
   proposal,
   session,
@@ -74,6 +107,8 @@ export function AiProposalCard({
   onPostpone,
   onOpenChapter,
 }: AiProposalCardProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [isEditing, setIsEditing] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
   const [rejectionNote, setRejectionNote] = useState(
@@ -165,29 +200,39 @@ export function AiProposalCard({
     if (proposal.type !== 'CREATE_ENTITY' || !categoryCode) return [];
     const subs = getSubtypesForCategory(categoryCode, worldSchema, true);
     return [
-      { value: '', label: 'Без підтипу' },
-      ...subs.map((s) => ({ value: s.code, label: s.label })),
+      { value: '', label: isEn ? 'No subtype' : 'Без підтипу' },
+      ...subs.map((s) => ({
+        value: s.code,
+        label: getLocalizedSubtypeDefLabel(s, lang),
+      })),
     ];
-  }, [proposal.type, categoryCode, worldSchema]);
+  }, [proposal.type, categoryCode, worldSchema, isEn, lang]);
 
   const relationTypeOptions = useMemo<CustomSelectOption[]>(() => {
     return worldSchema.relationTypes
       .filter((rt) => !rt.archived)
       .map((rt) => ({
         value: rt.code,
-        label: rt.label,
+        label: getLocalizedRelationTypeDefLabel(rt, lang),
       }));
-  }, [worldSchema.relationTypes]);
+  }, [worldSchema.relationTypes, lang]);
 
   const directionOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: 'directed', label: RELATION_DIRECTION_LABELS.directed },
+      {
+        value: 'directed',
+        label: isEn
+          ? RELATION_DIRECTION_LABELS_EN.directed
+          : RELATION_DIRECTION_LABELS.directed,
+      },
       {
         value: 'bidirectional',
-        label: RELATION_DIRECTION_LABELS.bidirectional,
+        label: isEn
+          ? RELATION_DIRECTION_LABELS_EN.bidirectional
+          : RELATION_DIRECTION_LABELS.bidirectional,
       },
     ],
-    []
+    [isEn]
   );
 
   // Build dynamic CustomSelect options when editing select/boolean/reference fields
@@ -203,13 +248,16 @@ export function AiProposalCard({
           true
         );
         return [
-          { value: '', label: 'Без підтипу' },
-          ...subs.map((s) => ({ value: s.code, label: s.label })),
+          { value: '', label: isEn ? 'No subtype' : 'Без підтипу' },
+          ...subs.map((s) => ({
+            value: s.code,
+            label: getLocalizedSubtypeDefLabel(s, lang),
+          })),
         ];
       }
       if (fk === 'raceId') {
         return [
-          { value: '', label: 'Не вказано' },
+          { value: '', label: isEn ? 'Not specified' : 'Не вказано' },
           ...worldSchema.races
             .filter((r) => !r.archived)
             .map((r) => ({ value: r.id, label: r.name })),
@@ -217,7 +265,7 @@ export function AiProposalCard({
       }
       if (fk === 'speciesId') {
         return [
-          { value: '', label: 'Не вказано' },
+          { value: '', label: isEn ? 'Not specified' : 'Не вказано' },
           ...worldSchema.species
             .filter((s) => !s.archived)
             .map((s) => ({ value: s.id, label: s.name })),
@@ -228,8 +276,8 @@ export function AiProposalCard({
         const fDef = worldSchema.fields.find((f) => f.code === code);
         if (fDef?.type === 'boolean') {
           return [
-            { value: 'true', label: 'Так' },
-            { value: 'false', label: 'Ні' },
+            { value: 'true', label: isEn ? 'Yes' : 'Так' },
+            { value: 'false', label: isEn ? 'No' : 'Ні' },
           ];
         }
         if (fDef?.type === 'select' && fDef.options) {
@@ -254,6 +302,8 @@ export function AiProposalCard({
     worldSchema,
     directionOptions,
     relationTypeOptions,
+    isEn,
+    lang,
   ]);
 
   const handleDirectAccept = async () => {
@@ -374,7 +424,8 @@ export function AiProposalCard({
         schema: worldSchema,
         entities: worldEntities,
         chaptersMeta,
-      }
+      },
+      lang
     );
   }, [
     proposal.type,
@@ -383,6 +434,7 @@ export function AiProposalCard({
     worldSchema,
     worldEntities,
     chaptersMeta,
+    lang,
   ]);
 
   const formattedAfter = useMemo(() => {
@@ -397,11 +449,16 @@ export function AiProposalCard({
       proposal.appliedValue !== undefined
         ? proposal.appliedValue
         : proposal.proposedValue;
-    return formatChangelogValue(proposal.fieldKey ?? 'summary', displayVal, {
-      schema: worldSchema,
-      entities: worldEntities,
-      chaptersMeta,
-    });
+    return formatChangelogValue(
+      proposal.fieldKey ?? 'summary',
+      displayVal,
+      {
+        schema: worldSchema,
+        entities: worldEntities,
+        chaptersMeta,
+      },
+      lang
+    );
   }, [
     proposal.type,
     proposal.status,
@@ -411,6 +468,7 @@ export function AiProposalCard({
     worldSchema,
     worldEntities,
     chaptersMeta,
+    lang,
   ]);
 
   // Resolve relation source/target display labels (including temp_id mapping)
@@ -430,15 +488,36 @@ export function AiProposalCard({
     const dir =
       proposal.payload.direction === 'bidirectional' ? '↔' : '→';
     return {
-      sourceLabel: srcEnt ? srcEnt.name : `${rawSrc} (очікує створення)`,
-      targetLabel: tgtEnt ? tgtEnt.name : `${rawTgt} (очікує створення)`,
+      sourceLabel: srcEnt
+        ? srcEnt.name
+        : `${rawSrc} (${isEn ? 'pending creation' : 'очікує створення'})`,
+      targetLabel: tgtEnt
+        ? tgtEnt.name
+        : `${rawTgt} (${isEn ? 'pending creation' : 'очікує створення'})`,
       typeLabel:
         String(proposal.payload.labelOverride || '').trim() ||
-        relType?.label ||
+        (relType ? getLocalizedRelationTypeDefLabel(relType, lang) : '') ||
         String(proposal.payload.relationTypeCode ?? ''),
       arrow: dir,
     };
-  }, [proposal.type, proposal.payload, session?.tempIdMap, entityById, worldSchema]);
+  }, [
+    proposal.type,
+    proposal.payload,
+    session?.tempIdMap,
+    entityById,
+    worldSchema,
+    isEn,
+    lang,
+  ]);
+
+  const localizedFieldTitle =
+    proposal.fieldLabel || proposal.fieldKey
+      ? getLocalizedFieldLabel(
+          proposal.fieldKey ?? '',
+          proposal.fieldLabel ?? proposal.fieldKey ?? '',
+          lang
+        )
+      : '';
 
   return (
     <OrnateCard contentClassName="p-5 space-y-4">
@@ -447,7 +526,9 @@ export function AiProposalCard({
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-medium px-2.5 py-0.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] text-[var(--text-primary)]">
-              {AI_OPERATION_TYPE_LABELS[proposal.type]}
+              {isEn
+                ? AI_OPERATION_TYPE_LABELS_EN[proposal.type]
+                : AI_OPERATION_TYPE_LABELS[proposal.type]}
             </span>
 
             <span
@@ -455,13 +536,17 @@ export function AiProposalCard({
                 FACT_TYPE_BADGE_CLASSES[proposal.factType]
               }`}
             >
-              {AI_FACT_TYPE_LABELS[proposal.factType]}
+              {isEn
+                ? AI_FACT_TYPE_LABELS_EN[proposal.factType]
+                : AI_FACT_TYPE_LABELS[proposal.factType]}
             </span>
 
             <span
               className={`text-[11px] font-medium px-2.5 py-0.5 rounded border ${statusBadgeClass}`}
             >
-              {AI_PROPOSAL_STATUS_LABELS[proposal.status]}
+              {isEn
+                ? AI_PROPOSAL_STATUS_LABELS_EN[proposal.status]
+                : AI_PROPOSAL_STATUS_LABELS[proposal.status]}
             </span>
 
             {proposal.tempId && (
@@ -473,10 +558,10 @@ export function AiProposalCard({
 
           <h4 className="font-display text-xl font-semibold text-[var(--text-primary)] leading-snug break-words">
             {proposal.targetLabel}
-            {proposal.fieldLabel ? (
+            {localizedFieldTitle ? (
               <span className="text-base font-normal text-[var(--gold-primary)]">
                 {' '}
-                · {proposal.fieldLabel}
+                · {localizedFieldTitle}
               </span>
             ) : null}
           </h4>
@@ -484,12 +569,14 @@ export function AiProposalCard({
 
         <div className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0 flex flex-col sm:items-end gap-0.5">
           <span>
-            Сеанс: <code className="font-code">{proposal.importId}</code>
+            {isEn ? 'Session:' : 'Сеанс:'}{' '}
+            <code className="font-code">{proposal.importId}</code>
           </span>
           {proposal.decidedAt && (
             <span>
-              Рішення: {formatDateShortUk(proposal.decidedAt)},{' '}
-              {formatTimeShortUk(proposal.decidedAt)}
+              {isEn ? 'Decision:' : 'Рішення:'}{' '}
+              {formatDateShortUk(proposal.decidedAt, lang)},{' '}
+              {formatTimeShortUk(proposal.decidedAt, lang)}
             </span>
           )}
         </div>
@@ -500,7 +587,11 @@ export function AiProposalCard({
         <div className="p-3 rounded-md border border-[#D49B4B]/50 bg-[#D49B4B]/10 text-xs space-y-1">
           <div className="font-medium text-[#DDA95F] flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>Виявлено конфлікт або захищене поле:</span>
+            <span>
+              {isEn
+                ? 'Conflict or protected field detected:'
+                : 'Виявлено конфлікт або захищене поле:'}
+            </span>
           </div>
           <ul className="list-disc list-inside text-[var(--text-secondary)] space-y-0.5 pl-1">
             {proposal.conflictReasons.map((reason, idx) => (
@@ -515,9 +606,19 @@ export function AiProposalCard({
         <div className="p-3 rounded-md border border-[var(--gold-border)] bg-[var(--bg-active)] text-xs text-[var(--gold-primary)] flex items-center gap-2">
           <Link2 className="w-4 h-4 shrink-0" />
           <span>
-            Цей зв’язок посилається на нову сутність (
-            <code className="font-code">{unresolvedTempIds.join(', ')}</code>
-            ). Спочатку прийміть картку створення цієї сутності вище.
+            {isEn ? (
+              <>
+                This relationship references a new entity (
+                <code className="font-code">{unresolvedTempIds.join(', ')}</code>
+                ). Accept the creation card for that entity above first.
+              </>
+            ) : (
+              <>
+                Цей зв’язок посилається на нову сутність (
+                <code className="font-code">{unresolvedTempIds.join(', ')}</code>
+                ). Спочатку прийміть картку створення цієї сутності вище.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -530,8 +631,8 @@ export function AiProposalCard({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-                  <span>Було</span>
-                  {prevProvStyle && (
+                  <span>{isEn ? 'Before' : 'Було'}</span>
+                  {prevProvStyle && proposal.previousProvenance && (
                     <span className="inline-flex items-center gap-1.5">
                       <span
                         className="w-2 h-2 rounded-full"
@@ -550,7 +651,10 @@ export function AiProposalCard({
                               : prevProvStyle.textLight,
                         }}
                       >
-                        {prevProvStyle.label}
+                        {getLocalizedProvenanceLabel(
+                          proposal.previousProvenance,
+                          lang
+                        )}
                       </span>
                     </span>
                   )}
@@ -564,12 +668,14 @@ export function AiProposalCard({
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--gold-primary)] font-medium">
                   <span className="inline-flex items-center gap-1">
                     <ArrowRight className="w-3.5 h-3.5" />
-                    <span>Стало (пропозиція ШІ)</span>
+                    <span>
+                      {isEn ? 'After (AI proposal)' : 'Стало (пропозиція ШІ)'}
+                    </span>
                   </span>
                   <span className="text-[11px] text-[#82A8BA]">
                     {proposal.status === 'EDITED_ACCEPTED'
-                      ? PROVENANCE_LABELS.USER
-                      : PROVENANCE_LABELS.AI_IMPORTED}
+                      ? getLocalizedProvenanceLabel('USER', lang)
+                      : getLocalizedProvenanceLabel('AI_IMPORTED', lang)}
                   </span>
                 </div>
                 <div className="text-[var(--text-primary)] whitespace-pre-wrap break-words leading-relaxed">
@@ -583,19 +689,20 @@ export function AiProposalCard({
             <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] space-y-2 text-xs">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--text-secondary)]">
                 <span>
-                  Категорія:{' '}
+                  {isEn ? 'Category:' : 'Категорія:'}{' '}
                   <strong className="text-[var(--text-primary)]">
-                    {getCategoryLabel(categoryCode, worldSchema)}
+                    {getCategoryLabel(categoryCode, worldSchema, lang)}
                   </strong>
                 </span>
                 {proposal.payload.subtypeCode ? (
                   <span>
-                    Підтип:{' '}
+                    {isEn ? 'Subtype:' : 'Підтип:'}{' '}
                     <strong className="text-[var(--text-primary)]">
                       {getSubtypeLabel(
                         String(proposal.payload.subtypeCode),
                         worldSchema,
-                        categoryCode
+                        categoryCode,
+                        lang
                       ) ?? String(proposal.payload.subtypeCode)}
                     </strong>
                   </span>
@@ -603,7 +710,7 @@ export function AiProposalCard({
                 {Array.isArray(proposal.payload.aliases) &&
                   proposal.payload.aliases.length > 0 && (
                     <span>
-                      Аліаси:{' '}
+                      {isEn ? 'Aliases:' : 'Аліаси:'}{' '}
                       <strong className="text-[var(--text-primary)]">
                         {(proposal.payload.aliases as string[]).join(', ')}
                       </strong>
@@ -613,7 +720,9 @@ export function AiProposalCard({
 
               {Boolean(proposal.payload.summary) && (
                 <div>
-                  <span className="text-[var(--text-muted)]">Короткий опис: </span>
+                  <span className="text-[var(--text-muted)]">
+                    {isEn ? 'Short summary: ' : 'Короткий опис: '}
+                  </span>
                   <span className="text-[var(--text-primary)]">
                     {String(proposal.payload.summary)}
                   </span>
@@ -654,7 +763,9 @@ export function AiProposalCard({
       {isEditing && (
         <div className="p-4 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] space-y-3">
           <div className="text-xs font-medium text-[var(--gold-primary)]">
-            Редагування перед прийняттям (збережеться зі статусом походження «Автор»)
+            {isEn
+              ? 'Edit before accepting (will be saved with "Author" provenance status)'
+              : 'Редагування перед прийняттям (збережеться зі статусом походження «Автор»)'}
           </div>
 
           {proposal.type === 'CREATE_ENTITY' && (
@@ -662,7 +773,7 @@ export function AiProposalCard({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Назва сутності
+                    {isEn ? 'Entity name' : 'Назва сутності'}
                   </label>
                   <input
                     type="text"
@@ -673,13 +784,13 @@ export function AiProposalCard({
                 </div>
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Підтип
+                    {isEn ? 'Subtype' : 'Підтип'}
                   </label>
                   <CustomSelect
                     options={subtypeOptions}
                     value={editSubtypeCode}
                     onChange={setEditSubtypeCode}
-                    ariaLabel="Підтип сутності"
+                    ariaLabel={isEn ? 'Entity subtype' : 'Підтип сутності'}
                   />
                 </div>
               </div>
@@ -687,7 +798,9 @@ export function AiProposalCard({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Альтернативні назви (через кому)
+                    {isEn
+                      ? 'Aliases (comma-separated)'
+                      : 'Альтернативні назви (через кому)'}
                   </label>
                   <input
                     type="text"
@@ -698,7 +811,7 @@ export function AiProposalCard({
                 </div>
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Теги (через кому)
+                    {isEn ? 'Tags (comma-separated)' : 'Теги (через кому)'}
                   </label>
                   <input
                     type="text"
@@ -711,7 +824,7 @@ export function AiProposalCard({
 
               <div>
                 <label className="block text-xs text-[var(--text-muted)] mb-1">
-                  Короткий опис
+                  {isEn ? 'Short summary' : 'Короткий опис'}
                 </label>
                 <input
                   type="text"
@@ -723,7 +836,7 @@ export function AiProposalCard({
 
               <div>
                 <label className="block text-xs text-[var(--text-muted)] mb-1">
-                  Детальний опис
+                  {isEn ? 'Detailed description' : 'Детальний опис'}
                 </label>
                 <textarea
                   rows={3}
@@ -740,18 +853,18 @@ export function AiProposalCard({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Тип зв’язку
+                    {isEn ? 'Relationship type' : 'Тип зв’язку'}
                   </label>
                   <CustomSelect
                     options={relationTypeOptions}
                     value={editRelationTypeCode}
                     onChange={setEditRelationTypeCode}
-                    ariaLabel="Тип зв’язку"
+                    ariaLabel={isEn ? 'Relationship type' : 'Тип зв’язку'}
                   />
                 </div>
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Напрямок
+                    {isEn ? 'Direction' : 'Напрямок'}
                   </label>
                   <CustomSelect
                     options={directionOptions}
@@ -761,14 +874,16 @@ export function AiProposalCard({
                         val === 'bidirectional' ? 'bidirectional' : 'directed'
                       )
                     }
-                    ariaLabel="Напрямок зв’язку"
+                    ariaLabel={isEn ? 'Relationship direction' : 'Напрямок зв’язку'}
                   />
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs text-[var(--text-muted)] mb-1">
-                  Уточнена назва ролі (необов’язково)
+                  {isEn
+                    ? 'Custom role label (optional)'
+                    : 'Уточнена назва ролі (необов’язково)'}
                 </label>
                 <input
                   type="text"
@@ -780,7 +895,7 @@ export function AiProposalCard({
 
               <div>
                 <label className="block text-xs text-[var(--text-muted)] mb-1">
-                  Опис зв’язку
+                  {isEn ? 'Relationship description' : 'Опис зв’язку'}
                 </label>
                 <textarea
                   rows={3}
@@ -796,14 +911,16 @@ export function AiProposalCard({
             proposal.type === 'UPDATE_RELATION') && (
             <div>
               <label className="block text-xs text-[var(--text-muted)] mb-1">
-                Нове значення поля «{proposal.fieldLabel ?? proposal.fieldKey}»
+                {isEn
+                  ? `New value for field "${localizedFieldTitle}"`
+                  : `Нове значення поля «${localizedFieldTitle}»`}
               </label>
               {fieldEditSelectOptions ? (
                 <CustomSelect
                   options={fieldEditSelectOptions}
                   value={editFieldValueText}
                   onChange={setEditFieldValueText}
-                  ariaLabel="Нове значення поля"
+                  ariaLabel={isEn ? 'New field value' : 'Нове значення поля'}
                 />
               ) : (
                 <textarea
@@ -822,7 +939,7 @@ export function AiProposalCard({
               onClick={() => setIsEditing(false)}
               className="h-9 px-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)]"
             >
-              Скасувати
+              {isEn ? 'Cancel' : 'Скасувати'}
             </button>
             <button
               type="button"
@@ -831,7 +948,7 @@ export function AiProposalCard({
               className="h-9 px-4 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 disabled:opacity-50 inline-flex items-center gap-1.5"
             >
               <Check className="w-3.5 h-3.5" />
-              <span>Зберегти і прийняти</span>
+              <span>{isEn ? 'Save & Accept' : 'Зберегти і прийняти'}</span>
             </button>
           </div>
         </div>
@@ -842,17 +959,23 @@ export function AiProposalCard({
         <div className="p-3 rounded-md border border-[var(--gold-border-soft)]/70 bg-[var(--bg-inset)]/60 space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[var(--text-muted)] font-medium">
-              Обґрунтування ШІ:
+              {isEn ? 'AI reasoning:' : 'Обґрунтування ШІ:'}
             </span>
             {sourceChapter && (
               <button
                 type="button"
                 onClick={() => onOpenChapter(sourceChapter.id)}
                 className="inline-flex items-center gap-1.5 text-[var(--gold-primary)] hover:underline font-medium"
-                title="Відкрити розділ у рукописі"
+                title={
+                  isEn
+                    ? 'Open chapter in manuscript'
+                    : 'Відкрити розділ у рукописі'
+                }
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>Джерело: {sourceChapter.title}</span>
+                <span>
+                  {isEn ? 'Source' : 'Джерело'}: {sourceChapter.title}
+                </span>
               </button>
             )}
           </div>
@@ -870,7 +993,9 @@ export function AiProposalCard({
 
         {proposal.status === 'REJECTED' && proposal.rejectionNote && (
           <div className="p-2.5 rounded border border-[var(--danger-border)]/60 bg-[var(--danger-bg)]/40 text-xs text-[var(--danger-text)]">
-            Причина відхилення: {proposal.rejectionNote}
+            {isEn
+              ? `Rejection reason: ${proposal.rejectionNote}`
+              : `Причина відхилення: ${proposal.rejectionNote}`}
           </div>
         )}
       </div>
@@ -879,13 +1004,19 @@ export function AiProposalCard({
       {isRejecting && isActionable && (
         <div className="p-3.5 rounded-md border border-[var(--danger-border)] bg-[var(--bg-inset)] space-y-2.5">
           <label className="block text-xs text-[var(--text-secondary)]">
-            Коментар до відхилення (необов’язково — буде передано ШІ в наступних експортах, щоб не пропонувати повторно):
+            {isEn
+              ? 'Rejection comment (optional — will be passed to AI in future exports so it is not proposed again):'
+              : 'Коментар до відхилення (необов’язково — буде передано ШІ в наступних експортах, щоб не пропонувати повторно):'}
           </label>
           <input
             type="text"
             value={rejectionNote}
             onChange={(e) => setRejectionNote(e.target.value)}
-            placeholder="Наприклад: Це метафора в діалозі, а не реальний персонаж"
+            placeholder={
+              isEn
+                ? 'e.g. This is a metaphor in dialogue, not a real character'
+                : 'Наприклад: Це метафора в діалозі, а не реальний персонаж'
+            }
             className="w-full h-9 px-3 rounded-md bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--gold-primary)]"
           />
           <div className="flex items-center justify-end gap-2">
@@ -894,7 +1025,7 @@ export function AiProposalCard({
               onClick={() => setIsRejecting(false)}
               className="h-8 px-3 rounded border border-[var(--gold-border-soft)] text-xs text-[var(--text-secondary)]"
             >
-              Скасувати
+              {isEn ? 'Cancel' : 'Скасувати'}
             </button>
             <button
               type="button"
@@ -902,7 +1033,7 @@ export function AiProposalCard({
               disabled={isBusy}
               className="h-8 px-3.5 rounded border border-[var(--danger-border)] bg-[var(--danger-bg)] text-xs font-medium text-[var(--danger-text)] hover:brightness-110"
             >
-              Підтвердити відхилення
+              {isEn ? 'Confirm Rejection' : 'Підтвердити відхилення'}
             </button>
           </div>
         </div>
@@ -919,7 +1050,7 @@ export function AiProposalCard({
               className="h-9 px-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors"
             >
               <Clock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-              <span>Відкласти</span>
+              <span>{isEn ? 'Postpone' : 'Відкласти'}</span>
             </button>
           )}
 
@@ -930,7 +1061,7 @@ export function AiProposalCard({
             className="h-9 px-3.5 rounded-md border border-[var(--danger-border)]/70 bg-[var(--bg-inset)] hover:bg-[var(--danger-bg)] text-xs text-[var(--danger-text)] inline-flex items-center gap-1.5 transition-colors"
           >
             <X className="w-3.5 h-3.5" />
-            <span>Відхилити</span>
+            <span>{isEn ? 'Reject' : 'Відхилити'}</span>
           </button>
 
           <button
@@ -940,7 +1071,7 @@ export function AiProposalCard({
             className="h-9 px-3.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors"
           >
             <Edit3 className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-            <span>Редагувати</span>
+            <span>{isEn ? 'Edit' : 'Редагувати'}</span>
           </button>
 
           <button
@@ -950,7 +1081,7 @@ export function AiProposalCard({
             className="h-9 px-4 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 disabled:opacity-50 inline-flex items-center gap-1.5 transition-all shadow-sm"
           >
             <Check className="w-3.5 h-3.5" />
-            <span>Прийняти</span>
+            <span>{isEn ? 'Accept' : 'Прийняти'}</span>
           </button>
         </div>
       )}

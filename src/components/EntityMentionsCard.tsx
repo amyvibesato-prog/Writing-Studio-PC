@@ -11,6 +11,7 @@ import { detectEntityMentions } from '../utils/entityMentions';
 import { getCategoryLabel } from '../utils/worldUtils';
 import { WorldCategoryIcon } from './Icons';
 import { OrnateCard } from './OrnateCard';
+import { useI18n } from '../i18n/I18nContext';
 
 interface EntityMentionsCardProps {
   hasActiveChapter: boolean;
@@ -31,6 +32,9 @@ export function EntityMentionsCard({
   onOpenEntity,
   onOpenInSplitView,
 }: EntityMentionsCardProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
+
   // Collapsed by default as required
   const [expanded, setExpanded] = useState(false);
   const [previewEntityId, setPreviewEntityId] = useState<string | null>(null);
@@ -96,7 +100,7 @@ export function EntityMentionsCard({
         <span className="flex items-center gap-2 min-w-0">
           <Sparkles className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
           <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
-            Згадані сутності
+            {isEn ? 'Mentioned Entities' : 'Згадані сутності'}
           </h2>
           {hasActiveChapter && (
             <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
@@ -115,11 +119,15 @@ export function EntityMentionsCard({
         <div className="mt-3 space-y-2.5">
           {!hasActiveChapter ? (
             <p className="text-xs text-[var(--text-muted)]">
-              Згадки сутностей з’являться після вибору розділу.
+              {isEn
+                ? 'Entity mentions will appear once a chapter is selected.'
+                : 'Згадки сутностей з’являться після вибору розділу.'}
             </p>
           ) : mentions.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              У цьому розділі ще не знайдено згадок сутностей зі «Світу»
+              {isEn
+                ? 'No mentions of World entities found in this chapter yet'
+                : 'У цьому розділі ще не знайдено згадок сутностей зі «Світу»'}
             </p>
           ) : (
             <ul className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
@@ -127,7 +135,8 @@ export function EntityMentionsCard({
                 const isPreviewOpen = previewEntityId === entity.id;
                 const categoryLabel = getCategoryLabel(
                   entity.categoryCode,
-                  worldSchema
+                  worldSchema,
+                  lang
                 );
                 const currentIdx = occurrenceIndices[entity.id];
                 const summaryOrDesc =
@@ -176,7 +185,11 @@ export function EntityMentionsCard({
                         }
                         title={
                           typeof currentIdx === 'number'
-                            ? `Згадка ${(currentIdx % count) + 1} з ${count} — натисніть для переходу до наступної в тексті`
+                            ? isEn
+                              ? `Mention ${(currentIdx % count) + 1} of ${count} — click to jump to next in text`
+                              : `Згадка ${(currentIdx % count) + 1} з ${count} — натисніть для переходу до наступної в тексті`
+                            : isEn
+                            ? `Mentions found: ${count} — click to highlight in chapter text`
                             : `Знайдено згадок: ${count} — натисніть, щоб виділити в тексті розділу`
                         }
                         className="px-2 py-0.5 rounded bg-[var(--bg-active)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-[11px] font-medium text-[var(--gold-primary)] tabular-nums shrink-0 transition-colors"
@@ -190,7 +203,7 @@ export function EntityMentionsCard({
                         {entity.aliases.length > 0 && (
                           <div className="text-[11px] text-[var(--text-muted)] leading-snug">
                             <span className="font-medium text-[var(--text-secondary)]">
-                              Псевдоніми / назви:{' '}
+                              {isEn ? 'Aliases / Names: ' : 'Псевдоніми / назви: '}
                             </span>
                             <span>{entity.aliases.join(', ')}</span>
                           </div>
@@ -202,7 +215,9 @@ export function EntityMentionsCard({
                           </p>
                         ) : (
                           <p className="text-[11px] italic text-[var(--text-muted)]">
-                            Опис сутності ще не заповнено.
+                            {isEn
+                              ? 'Entity description is not filled in yet.'
+                              : 'Опис сутності ще не заповнено.'}
                           </p>
                         )}
 
@@ -214,7 +229,9 @@ export function EntityMentionsCard({
                             }
                             className="text-[11px] text-[var(--text-muted)] hover:text-[var(--gold-primary)] transition-colors"
                           >
-                            Знайти в тексті (×{count})
+                            {isEn
+                              ? `Find in text (×${count})`
+                              : `Знайти в тексті (×${count})`}
                           </button>
 
                           <div className="flex items-center gap-2">
@@ -222,11 +239,15 @@ export function EntityMentionsCard({
                               <button
                                 type="button"
                                 onClick={() => onOpenInSplitView(entity.id)}
-                                title="Відкрити картку цієї сутності поруч із текстом розділу"
+                                title={
+                                  isEn
+                                    ? 'Open this entity card side-by-side with the chapter'
+                                    : 'Відкрити картку цієї сутності поруч із текстом розділу'
+                                }
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-[11px] font-medium text-[var(--gold-primary)] hover:text-[var(--gold-bright)] transition-colors"
                               >
                                 <Columns2 className="w-3 h-3" />
-                                <span>У Split-View</span>
+                                <span>{isEn ? 'In Split-View' : 'У Split-View'}</span>
                               </button>
                             )}
 
@@ -235,7 +256,9 @@ export function EntityMentionsCard({
                               onClick={() => onOpenEntity(entity.id)}
                               className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--gold-primary)] hover:text-[var(--gold-bright)] transition-colors"
                             >
-                              <span>Відкрити в Світі</span>
+                              <span>
+                                {isEn ? 'Open in World' : 'Відкрити в Світі'}
+                              </span>
                               <ArrowRight className="w-3 h-3" />
                             </button>
                           </div>

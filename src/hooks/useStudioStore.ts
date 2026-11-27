@@ -96,6 +96,10 @@ import {
   type BookExportOptions,
 } from '../utils/bookExport';
 import { buildProjectZipBackup } from '../utils/zipArchive';
+import {
+  getLocalizedFieldLabel,
+  localizeToastMessage,
+} from '../i18n/taxonomy';
 
 const AUTOSAVE_DELAY_MS = 600;
 
@@ -274,10 +278,16 @@ export function useStudioStore() {
     }
   }, [settings.theme]);
 
+  const languageRef = useRef(settings.language);
+  useEffect(() => {
+    languageRef.current = settings.language;
+  }, [settings.language]);
+
   const pushToast = useCallback(
     (kind: ToastNotice['kind'], message: string) => {
       const id = createId('toast');
-      setToasts((prev) => [...prev.slice(-3), { id, kind, message }]);
+      const localized = localizeToastMessage(message, languageRef.current);
+      setToasts((prev) => [...prev.slice(-3), { id, kind, message: localized }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 5500);
@@ -389,10 +399,13 @@ export function useStudioStore() {
             prev.map((c) => (c.id === updatedMeta.id ? updatedMeta : c))
           );
         }
+        const isEn = languageRef.current === 'en';
         await recordEvent(
           pending.projectId,
           'chapter_updated',
-          `Оновлено розділ: ${updatedMeta.title}`,
+          isEn
+            ? `Updated chapter: ${updatedMeta.title}`
+            : `Оновлено розділ: ${updatedMeta.title}`,
           5
         );
       }
@@ -476,7 +489,9 @@ export function useStudioStore() {
       const now = new Date().toISOString();
       const persistedEntity: WorldEntity = {
         ...pending.entity,
-        name: pending.entity.name.trim() || 'Без назви',
+        name:
+          pending.entity.name.trim() ||
+          (languageRef.current === 'en' ? 'Untitled' : 'Без назви'),
         version: Math.max(1, pending.entity.version) + 1,
         updatedAt: now,
       };
@@ -531,14 +546,18 @@ export function useStudioStore() {
         );
       }
 
+      const lang = languageRef.current === 'en' ? 'en' : 'uk';
       const catLabel = getCategoryLabel(
         persistedEntity.categoryCode,
-        worldSchemaRef.current
+        worldSchemaRef.current,
+        lang
       );
       await recordEvent(
         pending.projectId,
         'entity_updated',
-        `Оновлено сутність «${persistedEntity.name}» (${catLabel})`,
+        lang === 'en'
+          ? `Updated entity "${persistedEntity.name}" (${catLabel})`
+          : `Оновлено сутність «${persistedEntity.name}» (${catLabel})`,
         5
       );
 
@@ -838,7 +857,10 @@ export function useStudioStore() {
           projectId: project.id,
           timestamp: now,
           type: 'project_created',
-          message: `Створено книгу: ${project.title}`,
+          message:
+            languageRef.current === 'en'
+              ? `Created book: ${project.title}`
+              : `Створено книгу: ${project.title}`,
         });
 
         const updatedList = await adapter.listProjects();
@@ -883,7 +905,9 @@ export function useStudioStore() {
         await recordEvent(
           updated.id,
           'project_updated',
-          `Оновлено параметри книги: ${updated.title}`
+          languageRef.current === 'en'
+            ? `Updated book settings: ${updated.title}`
+            : `Оновлено параметри книги: ${updated.title}`
         );
         pushToast('success', 'Параметри книги збережено.');
       } catch {
@@ -1076,7 +1100,13 @@ export function useStudioStore() {
       try {
         await adapter.saveStructure(proj.id, nextStructure);
         setStructure(nextStructure);
-        await recordEvent(proj.id, 'part_created', `Створено частину: ${title}`);
+        await recordEvent(
+          proj.id,
+          'part_created',
+          languageRef.current === 'en'
+            ? `Created part: ${title}`
+            : `Створено частину: ${title}`
+        );
         return newPart;
       } catch {
         pushToast('error', 'Не вдалося створити частину.');
@@ -1103,7 +1133,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'part_updated',
-          `Перейменовано частину на «${title}»`
+          languageRef.current === 'en'
+            ? `Renamed part to "${title}"`
+            : `Перейменовано частину на «${title}»`
         );
       } catch {
         pushToast('error', 'Не вдалося перейменувати частину.');
@@ -1256,7 +1288,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'part_deleted',
-          `Видалено частину: ${partToDelete.title}`
+          languageRef.current === 'en'
+            ? `Deleted part: ${partToDelete.title}`
+            : `Видалено частину: ${partToDelete.title}`
         );
       } catch {
         pushToast('error', 'Не вдалося видалити частину.');
@@ -1283,10 +1317,11 @@ export function useStudioStore() {
       let parts = [...structure.parts];
       let targetPart = parts.find((p) => p.id === partId) ?? parts[0];
 
+      const isEn = languageRef.current === 'en';
       if (!targetPart) {
         targetPart = {
           id: createId('part'),
-          title: 'Частина I',
+          title: isEn ? 'Part I' : 'Частина I',
           order: 0,
           chapterIds: [],
         };
@@ -1295,7 +1330,10 @@ export function useStudioStore() {
 
       const now = new Date().toISOString();
       const chapterTitle =
-        title?.trim() || `Розділ ${chaptersMeta.length + 1}`;
+        title?.trim() ||
+        (isEn
+          ? `Chapter ${chaptersMeta.length + 1}`
+          : `Розділ ${chaptersMeta.length + 1}`);
       const newChapter: ChapterMeta = {
         id: createId('ch'),
         partId: targetPart.id,
@@ -1337,7 +1375,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'chapter_created',
-          `Створено розділ: ${newChapter.title}`
+          isEn
+            ? `Created chapter: ${newChapter.title}`
+            : `Створено розділ: ${newChapter.title}`
         );
         return newChapter;
       } catch {
@@ -1373,7 +1413,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'chapter_updated',
-          `Перейменовано розділ на «${newTitle}»`
+          languageRef.current === 'en'
+            ? `Renamed chapter to "${newTitle}"`
+            : `Перейменовано розділ на «${newTitle}»`
         );
       } catch {
         pushToast('error', 'Не вдалося перейменувати розділ.');
@@ -1603,7 +1645,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'chapter_deleted',
-          `Видалено розділ: ${target.title}`
+          languageRef.current === 'en'
+            ? `Deleted chapter: ${target.title}`
+            : `Видалено розділ: ${target.title}`
         );
       } catch {
         pushToast('error', 'Не вдалося видалити розділ.');
@@ -1637,11 +1681,12 @@ export function useStudioStore() {
       let currentMetas: ChapterMeta[] = chaptersMeta;
 
       try {
+        const isEn = languageRef.current === 'en';
         if (!proj || payload.newBookTitle) {
           const bookTitle =
             payload.newBookTitle?.trim() ||
             payload.fileName.replace(/\.(md|markdown|txt)$/i, '').trim() ||
-            'Імпортована книга';
+            (isEn ? 'Imported Book' : 'Імпортована книга');
           proj = {
             id: createId('book'),
             title: bookTitle,
@@ -1670,8 +1715,12 @@ export function useStudioStore() {
             id: createId('part'),
             title:
               parts.length === 0
-                ? 'Частина I'
-                : `Частина ${parts.length + 1}`,
+                ? isEn
+                  ? 'Part I'
+                  : 'Частина I'
+                : isEn
+                  ? `Part ${parts.length + 1}`
+                  : `Частина ${parts.length + 1}`,
             order: parts.length,
             chapterIds: [],
           };
@@ -1718,12 +1767,14 @@ export function useStudioStore() {
           projectId: updatedProj.id,
           timestamp: now,
           type: 'md_imported',
-          message: `Імпортовано ${payload.fileName}: ${count} ${pluralizeUk(
-            count,
-            'розділ',
-            'розділи',
-            'розділів'
-          )}`,
+          message: isEn
+            ? `Imported ${payload.fileName}: ${count} ${count === 1 ? 'chapter' : 'chapters'}`
+            : `Імпортовано ${payload.fileName}: ${count} ${pluralizeUk(
+                count,
+                'розділ',
+                'розділи',
+                'розділів'
+              )}`,
         });
 
         const updatedList = await adapter.listProjects();
@@ -1792,7 +1843,9 @@ export function useStudioStore() {
       await recordEvent(
         proj.id,
         'json_exported',
-        `Експортовано резервну копію JSON (${proj.title})`
+        languageRef.current === 'en'
+          ? `Exported JSON backup (${proj.title})`
+          : `Експортовано резервну копію JSON (${proj.title})`
       );
       pushToast('success', 'Резервну копію JSON збережено.');
     } catch (err) {
@@ -1951,7 +2004,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'json_exported',
-          `Збережено ZIP-архів проєкту в папку бекапів (${filename})`
+          languageRef.current === 'en'
+            ? `Saved project ZIP backup to backup folder (${filename})`
+            : `Збережено ZIP-архів проєкту в папку бекапів (${filename})`
         );
         pushToast(
           'success',
@@ -1976,7 +2031,9 @@ export function useStudioStore() {
           await recordEvent(
             proj.id,
             'json_exported',
-            `Збережено ZIP-архів проєкту в папку «${backupDirHandleRef.current.name}» (${filename})`
+            languageRef.current === 'en'
+              ? `Saved project ZIP backup to "${backupDirHandleRef.current.name}" (${filename})`
+              : `Збережено ZIP-архів проєкту в папку «${backupDirHandleRef.current.name}» (${filename})`
           );
           pushToast(
             'success',
@@ -2002,7 +2059,9 @@ export function useStudioStore() {
       await recordEvent(
         proj.id,
         'json_exported',
-        `Експортовано ZIP-архів проєкту (${filename})`
+        languageRef.current === 'en'
+          ? `Exported project ZIP archive (${filename})`
+          : `Експортовано ZIP-архів проєкту (${filename})`
       );
       pushToast('success', `ZIP-бекап «${filename}» успішно збережено.`);
     } catch (err) {
@@ -2208,7 +2267,9 @@ export function useStudioStore() {
           : null;
 
       const now = new Date().toISOString();
-      const entityName = options?.name?.trim() || 'Нова сутність';
+      const entityName =
+        options?.name?.trim() ||
+        (languageRef.current === 'en' ? 'New Entity' : 'Нова сутність');
 
       const newEntity: WorldEntity = {
         id: createId('ent'),
@@ -2246,11 +2307,14 @@ export function useStudioStore() {
         setLastSavedAt(now);
         setSaveStatus('saved');
 
-        const catLabel = getCategoryLabel(categoryCode, schema);
+        const lang = languageRef.current === 'en' ? 'en' : 'uk';
+        const catLabel = getCategoryLabel(categoryCode, schema, lang);
         await recordEvent(
           proj.id,
           'entity_created',
-          `Створено сутність «${newEntity.name}» (${catLabel})`
+          lang === 'en'
+            ? `Created entity "${newEntity.name}" (${catLabel})`
+            : `Створено сутність «${newEntity.name}» (${catLabel})`
         );
         return newEntity;
       } catch (err) {
@@ -2469,14 +2533,18 @@ export function useStudioStore() {
         setLastSavedAt(now);
         setSaveStatus('saved');
 
+        const lang = languageRef.current === 'en' ? 'en' : 'uk';
         const catLabel = getCategoryLabel(
           target.categoryCode,
-          worldSchemaRef.current
+          worldSchemaRef.current,
+          lang
         );
         await recordEvent(
           proj.id,
           'entity_deleted',
-          `Видалено сутність «${target.name}» (${catLabel})`
+          lang === 'en'
+            ? `Deleted entity "${target.name}" (${catLabel})`
+            : `Видалено сутність «${target.name}» (${catLabel})`
         );
         pushToast(
           'info',
@@ -2640,11 +2708,20 @@ export function useStudioStore() {
         setLastSavedAt(now);
         setSaveStatus('saved');
 
-        const kindLabel = kind === 'races' ? 'расу / народ' : 'вид / породу';
+        const isEn = languageRef.current === 'en';
+        const kindLabel = isEn
+          ? kind === 'races'
+            ? 'race / people'
+            : 'species / breed'
+          : kind === 'races'
+            ? 'расу / народ'
+            : 'вид / породу';
         await recordEvent(
           proj.id,
           'world_schema_updated',
-          `Видалено ${kindLabel} «${target.name}» із довідника`
+          isEn
+            ? `Deleted ${kindLabel} "${target.name}" from registry`
+            : `Видалено ${kindLabel} «${target.name}» із довідника`
         );
         pushToast('info', `Запис «${target.name}» видалено з довідника.`);
       } catch {
@@ -2733,21 +2810,27 @@ export function useStudioStore() {
         setLastSavedAt(now);
         setSaveStatus('saved');
 
+        const lang = languageRef.current === 'en' ? 'en' : 'uk';
+        const fallbackEntityName = lang === 'en' ? 'Entity' : 'Сутність';
         const srcName =
           worldEntitiesRef.current.find((e) => e.id === newRelation.sourceEntityId)
-            ?.name ?? 'Сутність';
+            ?.name ?? fallbackEntityName;
         const tgtName =
           worldEntitiesRef.current.find((e) => e.id === newRelation.targetEntityId)
-            ?.name ?? 'Сутність';
+            ?.name ?? fallbackEntityName;
         const relLabel = getRelationDisplayLabel(
           newRelation,
-          worldSchemaRef.current
+          worldSchemaRef.current,
+          undefined,
+          lang
         );
         const arrow = newRelation.direction === 'bidirectional' ? '↔' : '→';
         await recordEvent(
           proj.id,
           'relation_created',
-          `Створено зв'язок: ${srcName} ${arrow} ${tgtName} (${relLabel})`
+          lang === 'en'
+            ? `Created relationship: ${srcName} ${arrow} ${tgtName} (${relLabel})`
+            : `Створено зв'язок: ${srcName} ${arrow} ${tgtName} (${relLabel})`
         );
         pushToast('success', "Зв'язок збережено.");
         return newRelation;
@@ -2899,20 +2982,26 @@ export function useStudioStore() {
         setLastSavedAt(now);
         setSaveStatus('saved');
 
+        const lang = languageRef.current === 'en' ? 'en' : 'uk';
+        const fallbackEntityName = lang === 'en' ? 'Entity' : 'Сутність';
         const srcName =
           worldEntitiesRef.current.find((e) => e.id === target.sourceEntityId)
-            ?.name ?? 'Сутність';
+            ?.name ?? fallbackEntityName;
         const tgtName =
           worldEntitiesRef.current.find((e) => e.id === target.targetEntityId)
-            ?.name ?? 'Сутність';
+            ?.name ?? fallbackEntityName;
         const relLabel = getRelationDisplayLabel(
           target,
-          worldSchemaRef.current
+          worldSchemaRef.current,
+          undefined,
+          lang
         );
         await recordEvent(
           proj.id,
           'relation_deleted',
-          `Видалено зв'язок: ${srcName} — ${tgtName} (${relLabel})`
+          lang === 'en'
+            ? `Deleted relationship: ${srcName} — ${tgtName} (${relLabel})`
+            : `Видалено зв'язок: ${srcName} — ${tgtName} (${relLabel})`
         );
         pushToast('info', "Зв'язок видалено.");
       } catch {
@@ -3005,10 +3094,18 @@ export function useStudioStore() {
           setLastSavedAt(now);
           setSaveStatus('saved');
 
+          const lang = languageRef.current === 'en' ? 'en' : 'uk';
+          const locFieldLabel = getLocalizedFieldLabel(
+            entry.fieldKey,
+            entry.fieldLabel,
+            lang
+          );
           await recordEvent(
             proj.id,
             'changelog_rollback',
-            `Відкочено поле «${entry.fieldLabel}» сутності «${updated.name}»`
+            lang === 'en'
+              ? `Rolled back field "${locFieldLabel}" of entity "${updated.name}"`
+              : `Відкочено поле «${locFieldLabel}» сутності «${updated.name}»`
           );
           pushToast('success', `Поле «${entry.fieldLabel}» відновлено.`);
           return true;
@@ -3078,10 +3175,18 @@ export function useStudioStore() {
         setLastSavedAt(now);
         setSaveStatus('saved');
 
+        const lang = languageRef.current === 'en' ? 'en' : 'uk';
+        const locFieldLabel = getLocalizedFieldLabel(
+          entry.fieldKey,
+          entry.fieldLabel,
+          lang
+        );
         await recordEvent(
           proj.id,
           'changelog_rollback',
-          `Відкочено поле «${entry.fieldLabel}» зв’язку «${rollbackLog.targetLabel}»`
+          lang === 'en'
+            ? `Rolled back field "${locFieldLabel}" of relationship "${rollbackLog.targetLabel}"`
+            : `Відкочено поле «${locFieldLabel}» зв’язку «${rollbackLog.targetLabel}»`
         );
         pushToast('success', `Поле «${entry.fieldLabel}» відновлено.`);
         return true;
@@ -3277,8 +3382,10 @@ export function useStudioStore() {
             : selection.chapterIds;
 
         const chaptersContent: Record<string, string> = {};
-        for (const chId of targetIds) {
-          chaptersContent[chId] = await adapter.getChapterContent(proj.id, chId);
+        if (selection.includeChapterText) {
+          for (const chId of targetIds) {
+            chaptersContent[chId] = await adapter.getChapterContent(proj.id, chId);
+          }
         }
 
         const built = await buildAiExportV2({
@@ -3313,7 +3420,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'ai_export_created',
-          `Сформовано AI-пакет v2.0 (${built.record.export_id}): ${built.record.counts.chapters} розд., ${built.record.counts.entities} сутн., ${built.record.counts.relations} зв.`
+          languageRef.current === 'en'
+            ? `Created AI package v2.0 (${built.record.export_id}): ${built.record.counts.chapters} ch., ${built.record.counts.entities} ent., ${built.record.counts.relations} rel.`
+            : `Сформовано AI-пакет v2.0 (${built.record.export_id}): ${built.record.counts.chapters} розд., ${built.record.counts.entities} сутн., ${built.record.counts.relations} зв.`
         );
         pushToast(
           'success',
@@ -3339,8 +3448,13 @@ export function useStudioStore() {
       nextOrUpdater:
         | AiProjectPermissions
         | ((prev: AiProjectPermissions) => AiProjectPermissions),
-      actionLabel = 'Оновлено дозволи ШІ'
+      actionLabel?: string
     ) => {
+      const resolvedActionLabel =
+        actionLabel ??
+        (languageRef.current === 'en'
+          ? 'Updated AI permissions'
+          : 'Оновлено дозволи ШІ');
       const adapter = adapterRef.current;
       const proj = activeProjectRef.current;
       if (!adapter || !proj) return;
@@ -3405,7 +3519,7 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'ai_permissions_updated',
-          actionLabel,
+          resolvedActionLabel,
           1
         );
       } catch (err) {
@@ -3485,7 +3599,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'ai_import_validated',
-          `Імпортовано відповідь ШІ (${result.session.import_id}): ${pending} пропозицій на розгляд, ${duplicatesSkipped} дублік. пропущено, ${invalid} відхилено валідацією.`
+          languageRef.current === 'en'
+            ? `Imported AI response (${result.session.import_id}): ${pending} proposals for review, ${duplicatesSkipped} duplicates skipped, ${invalid} rejected by validation.`
+            : `Імпортовано відповідь ШІ (${result.session.import_id}): ${pending} пропозицій на розгляд, ${duplicatesSkipped} дублік. пропущено, ${invalid} відхилено валідацією.`
         );
         pushToast(
           pending > 0 ? 'success' : 'info',
@@ -3859,7 +3975,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'ai_proposal_accepted',
-          `${wasEdited ? 'Змінено і прийнято' : 'Прийнято'} AI-пропозицію: «${proposal.targetLabel}»`
+          languageRef.current === 'en'
+            ? `${wasEdited ? 'Edited and accepted' : 'Accepted'} AI proposal: "${proposal.targetLabel}"`
+            : `${wasEdited ? 'Змінено і прийнято' : 'Прийнято'} AI-пропозицію: «${proposal.targetLabel}»`
         );
         pushToast(
           'success',
@@ -3932,7 +4050,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'ai_proposal_rejected',
-          `Відхилено AI-пропозицію: «${proposal.targetLabel}»`
+          languageRef.current === 'en'
+            ? `Rejected AI proposal: "${proposal.targetLabel}"`
+            : `Відхилено AI-пропозицію: «${proposal.targetLabel}»`
         );
         pushToast('info', `Пропозицію відхилено: «${proposal.targetLabel}».`);
       } catch {
@@ -4102,11 +4222,17 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'ai_session_rolled_back',
-          `Відкочено AI-імпорт ${importId}: повернено ${rollbackResult.revertedCount} змін${
-            skippedCount > 0
-              ? `, збережено ${skippedCount} пізніших авторських правок`
-              : ''
-          }.`
+          languageRef.current === 'en'
+            ? `Rolled back AI import ${importId}: reverted ${rollbackResult.revertedCount} changes${
+                skippedCount > 0
+                  ? `, preserved ${skippedCount} later author edits`
+                  : ''
+              }.`
+            : `Відкочено AI-імпорт ${importId}: повернено ${rollbackResult.revertedCount} змін${
+                skippedCount > 0
+                  ? `, збережено ${skippedCount} пізніших авторських правок`
+                  : ''
+              }.`
         );
 
         if (skippedCount > 0) {
@@ -4504,7 +4630,9 @@ export function useStudioStore() {
         await recordEvent(
           proj.id,
           'md_imported',
-          `Синхронізовано з «${preview.fileName}»: оновлено ${preview.updatedCount}, додано ${preview.createdCount}`
+          languageRef.current === 'en'
+            ? `Synced from "${preview.fileName}": updated ${preview.updatedCount}, added ${preview.createdCount}`
+            : `Синхронізовано з «${preview.fileName}»: оновлено ${preview.updatedCount}, додано ${preview.createdCount}`
         );
         pushToast(
           'success',

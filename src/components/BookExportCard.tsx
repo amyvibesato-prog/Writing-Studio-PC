@@ -22,6 +22,7 @@ import {
 import { formatNumberUk, pluralizeUk } from '../utils/textMetrics';
 import { OrnateCard } from './OrnateCard';
 import { CustomSelect } from './CustomSelect';
+import { useI18n } from '../i18n/I18nContext';
 
 interface BookExportCardProps {
   project: BookProject | null;
@@ -33,24 +34,28 @@ interface BookExportCardProps {
   ) => Promise<void>;
 }
 
-const CHAPTER_FILTER_OPTIONS: {
-  value: BookExportChapterFilter;
-  label: string;
-}[] = [
-  { value: 'all', label: 'Усі розділи' },
-  { value: 'ready_only', label: 'Лише зі статусом «Готово»' },
-];
-
 export function BookExportCard({
   project,
   structure,
   chaptersMeta,
   onExportBook,
 }: BookExportCardProps) {
+  const { t } = useI18n();
   const [options, setOptions] = useState<BookExportOptions>(
     DEFAULT_BOOK_EXPORT_OPTIONS
   );
   const [busyFormat, setBusyFormat] = useState<BookExportFormat | null>(null);
+
+  const chapterFilterOptions = useMemo(
+    () => [
+      { value: 'all' as BookExportChapterFilter, label: t('exportCard.filterAll') },
+      {
+        value: 'ready_only' as BookExportChapterFilter,
+        label: t('exportCard.filterReadyOnly'),
+      },
+    ],
+    [t]
+  );
 
   const previewStats = useMemo(
     () =>
@@ -95,18 +100,18 @@ export function BookExportCard({
           <div className="flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
             <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-              Експорт готової книги
+              {t('exportCard.title')}
             </h2>
           </div>
           <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-2xl">
-            Збирання рукопису в єдиний чистовий документ (
+            {t('exportCard.descPrefix')}
             <code className="font-code text-[var(--gold-primary)]">.md</code>,{' '}
             <code className="font-code text-[var(--gold-primary)]">.txt</code>{' '}
-            або готовий до друку{' '}
+            {t('exportCard.descOrPrint')}{' '}
             <code className="font-code text-[var(--gold-primary)]">
               HTML / PDF
             </code>
-            ) у канонічному порядку частин та розділів.
+            {t('exportCard.descSuffix')}
           </p>
         </div>
 
@@ -117,9 +122,9 @@ export function BookExportCard({
           </span>{' '}
           {pluralizeUk(
             previewStats.partsCount,
-            'частина',
-            'частини',
-            'частин'
+            t('unit.part.one'),
+            t('unit.part.few'),
+            t('unit.part.many')
           )}
           <span className="text-[var(--text-muted)]">•</span>
           <span className="font-medium text-[var(--gold-primary)]">
@@ -127,15 +132,20 @@ export function BookExportCard({
           </span>{' '}
           {pluralizeUk(
             previewStats.chaptersCount,
-            'розділ',
-            'розділи',
-            'розділів'
+            t('unit.chapter.one'),
+            t('unit.chapter.few'),
+            t('unit.chapter.many')
           )}
           <span className="text-[var(--text-muted)]">•</span>
           <span className="font-medium text-[var(--gold-primary)]">
             {formatNumberUk(previewStats.totalWords)}
           </span>{' '}
-          {pluralizeUk(previewStats.totalWords, 'слово', 'слова', 'слів')}
+          {pluralizeUk(
+            previewStats.totalWords,
+            t('unit.word.one'),
+            t('unit.word.few'),
+            t('unit.word.many')
+          )}
         </div>
       </div>
 
@@ -144,7 +154,7 @@ export function BookExportCard({
         {/* Chapter Status Filter */}
         <div className="lg:col-span-4 space-y-1.5">
           <label className="block text-xs font-medium text-[var(--text-muted)]">
-            Відбір розділів
+            {t('exportCard.chapterSelection')}
           </label>
           <CustomSelect
             value={options.chapterFilter}
@@ -154,8 +164,8 @@ export function BookExportCard({
                 chapterFilter: val as BookExportChapterFilter,
               }))
             }
-            options={CHAPTER_FILTER_OPTIONS}
-            ariaLabel="Фільтр розділів для експорту книги"
+            options={chapterFilterOptions}
+            ariaLabel={t('exportCard.chapterSelectionAria')}
           />
         </div>
 
@@ -165,23 +175,23 @@ export function BookExportCard({
             [
               {
                 key: 'includeTitlePage',
-                label: 'Титульна сторінка',
-                hint: 'Назва книги, автор та анотація',
+                label: t('exportCard.optTitlePage'),
+                hint: t('exportCard.optTitlePageHint'),
               },
               {
                 key: 'includeTableOfContents',
-                label: 'Зміст книги',
-                hint: 'Перелік частин і розділів на початку',
+                label: t('exportCard.optToc'),
+                hint: t('exportCard.optTocHint'),
               },
               {
                 key: 'includePartHeadings',
-                label: 'Заголовки частин',
-                hint: 'Відображати назви частин перед розділами',
+                label: t('exportCard.optPartHeadings'),
+                hint: t('exportCard.optPartHeadingsHint'),
               },
               {
                 key: 'chapterPageBreaks',
-                label: 'Розділи з нової сторінки (HTML / PDF)',
-                hint: 'Розрив сторінки перед кожним розділом під час друку',
+                label: t('exportCard.optPageBreaks'),
+                hint: t('exportCard.optPageBreaksHint'),
               },
             ] as const
           ).map((item) => {
@@ -226,8 +236,8 @@ export function BookExportCard({
       {project && previewStats.chaptersCount === 0 && (
         <div className="px-3.5 py-2.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] text-xs text-[var(--gold-primary)]">
           {options.chapterFilter === 'ready_only'
-            ? 'У книзі ще немає розділів зі статусом «Готово». Перемкніть фільтр на «Усі розділи» або позначте готові розділи в рукописі.'
-            : 'У книзі ще немає жодного розділу для експорту.'}
+            ? t('exportCard.warnNoReady')
+            : t('exportCard.warnNoChapters')}
         </div>
       )}
 
@@ -241,7 +251,9 @@ export function BookExportCard({
         >
           <FileText className="w-4 h-4 text-[var(--gold-primary)]" />
           <span>
-            {busyFormat === 'md' ? 'Формування .md…' : 'Завантажити .md'}
+            {busyFormat === 'md'
+              ? t('exportCard.btnMdBusy')
+              : t('exportCard.btnMd')}
           </span>
         </button>
 
@@ -253,7 +265,9 @@ export function BookExportCard({
         >
           <FileText className="w-4 h-4 text-[var(--gold-primary)]" />
           <span>
-            {busyFormat === 'txt' ? 'Формування .txt…' : 'Завантажити .txt'}
+            {busyFormat === 'txt'
+              ? t('exportCard.btnTxtBusy')
+              : t('exportCard.btnTxt')}
           </span>
         </button>
 
@@ -265,7 +279,9 @@ export function BookExportCard({
         >
           <FileCode2 className="w-4 h-4 text-[var(--gold-primary)]" />
           <span>
-            {busyFormat === 'html' ? 'Формування .html…' : 'Завантажити .html'}
+            {busyFormat === 'html'
+              ? t('exportCard.btnHtmlBusy')
+              : t('exportCard.btnHtml')}
           </span>
         </button>
 
@@ -277,7 +293,9 @@ export function BookExportCard({
         >
           <Printer className="w-4 h-4" />
           <span>
-            {busyFormat === 'print_pdf' ? 'Підготовка друку…' : 'Друк / PDF'}
+            {busyFormat === 'print_pdf'
+              ? t('exportCard.btnPrintBusy')
+              : t('exportCard.btnPrint')}
           </span>
         </button>
       </div>
@@ -285,10 +303,7 @@ export function BookExportCard({
       {/* Privacy Notice */}
       <div className="flex items-center gap-2 pt-1 border-t border-[var(--gold-divider)] text-xs text-[var(--text-muted)]">
         <ShieldCheck className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
-        <span>
-          Локальні нотатки до розділів і фрагментні нотатки ніколи не
-          потрапляють в експорт книги.
-        </span>
+        <span>{t('exportCard.privacyNotice')}</span>
       </div>
     </OrnateCard>
   );

@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 
 export interface CustomSelectOption {
   value: string;
@@ -42,13 +43,17 @@ export function CustomSelect({
   value,
   options,
   onChange,
-  placeholder = 'Оберіть варіант…',
+  placeholder,
   disabled = false,
   ariaLabel,
   className = '',
   triggerClassName = '',
   menuClassName = '',
 }: CustomSelectProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
+  const effectivePlaceholder =
+    placeholder ?? (isEn ? 'Select an option…' : 'Оберіть варіант…');
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
@@ -277,7 +282,7 @@ export function CustomSelect({
               : 'text-[var(--text-muted)]'
           }`}
         >
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption ? selectedOption.label : effectivePlaceholder}
         </span>
         <ChevronDown
           className={`w-4 h-4 shrink-0 text-[var(--gold-primary)] transition-transform duration-150 ${
@@ -308,7 +313,7 @@ export function CustomSelect({
           >
             {options.length === 0 ? (
               <div className="px-3 py-2 text-xs text-[var(--text-muted)]">
-                Немає доступних варіантів
+                {isEn ? 'No options available' : 'Немає доступних варіантів'}
               </div>
             ) : (
               options.map((opt, idx) => {

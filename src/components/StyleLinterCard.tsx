@@ -16,6 +16,7 @@ import {
   type StyleFindingKind,
 } from '../utils/styleLinter';
 import { OrnateCard } from './OrnateCard';
+import { useI18n } from '../i18n/I18nContext';
 
 interface StyleLinterCardProps {
   hasActiveChapter: boolean;
@@ -25,34 +26,6 @@ interface StyleLinterCardProps {
   onSelectSpan: (startOffset: number, endOffset: number) => void;
 }
 
-const FILTER_TABS: { id: StyleFilterKind; label: string }[] = [
-  { id: 'all', label: 'Усе' },
-  { id: 'repetition', label: 'Повтори' },
-  { id: 'cliche', label: 'Словник' },
-  { id: 'long_sentence', label: 'Довгі' },
-];
-
-const FINDING_KIND_BADGES: Record<
-  StyleFindingKind,
-  { label: string; className: string }
-> = {
-  repetition: {
-    label: 'Повтор',
-    className:
-      'bg-[#C9A66B]/15 border-[#C9A66B]/45 text-[var(--gold-primary)]',
-  },
-  cliche: {
-    label: 'Словник',
-    className:
-      'bg-[#AD7726]/15 border-[#AD7726]/45 text-[#94631A] dark:text-[#DDA95F]',
-  },
-  long_sentence: {
-    label: 'Речення',
-    className:
-      'bg-[var(--bg-active)] border-[var(--gold-border-soft)] text-[var(--text-secondary)]',
-  },
-};
-
 export function StyleLinterCard({
   hasActiveChapter,
   chapterContent,
@@ -60,6 +33,9 @@ export function StyleLinterCard({
   onUpdateCustomWords,
   onSelectSpan,
 }: StyleLinterCardProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
+
   // Collapsed by default so typing stays clutter-free
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<StyleFilterKind>('all');
@@ -94,8 +70,8 @@ export function StyleLinterCard({
         counts: { all: 0, repetition: 0, cliche: 0, long_sentence: 0 },
       };
     }
-    return analyzeChapterStyle(debouncedText, customWords);
-  }, [customWords, debouncedText, hasActiveChapter]);
+    return analyzeChapterStyle(debouncedText, customWords, lang);
+  }, [customWords, debouncedText, hasActiveChapter, lang]);
 
   const filteredFindings = useMemo(() => {
     if (filter === 'all') return analysis.findings;
@@ -123,6 +99,34 @@ export function StyleLinterCard({
     onUpdateCustomWords([...DEFAULT_STYLE_LINTER_WORDS]);
   };
 
+  const filterTabs: { id: StyleFilterKind; label: string }[] = [
+    { id: 'all', label: isEn ? 'All' : 'Усе' },
+    { id: 'repetition', label: isEn ? 'Repetitions' : 'Повтори' },
+    { id: 'cliche', label: isEn ? 'Dictionary' : 'Словник' },
+    { id: 'long_sentence', label: isEn ? 'Long' : 'Довгі' },
+  ];
+
+  const findingKindBadges: Record<
+    StyleFindingKind,
+    { label: string; className: string }
+  > = {
+    repetition: {
+      label: isEn ? 'Repetition' : 'Повтор',
+      className:
+        'bg-[#C9A66B]/15 border-[#C9A66B]/45 text-[var(--gold-primary)]',
+    },
+    cliche: {
+      label: isEn ? 'Dictionary' : 'Словник',
+      className:
+        'bg-[#AD7726]/15 border-[#AD7726]/45 text-[#94631A] dark:text-[#DDA95F]',
+    },
+    long_sentence: {
+      label: isEn ? 'Sentence' : 'Речення',
+      className:
+        'bg-[var(--bg-active)] border-[var(--gold-border-soft)] text-[var(--text-secondary)]',
+    },
+  };
+
   return (
     <OrnateCard contentClassName="p-3.5 flex flex-col">
       <button
@@ -134,7 +138,7 @@ export function StyleLinterCard({
         <span className="flex items-center gap-2 min-w-0">
           <Feather className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
           <h2 className="font-display text-base font-semibold text-[var(--text-primary)] truncate">
-            Лінтер стилю
+            {isEn ? 'Style Linter' : 'Лінтер стилю'}
           </h2>
           {hasActiveChapter && (
             <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
@@ -152,17 +156,21 @@ export function StyleLinterCard({
       {expanded && (
         <div className="mt-3 space-y-3">
           <p className="text-[11px] text-[var(--text-muted)]">
-            Повтори поруч, кліше та довгі речення
+            {isEn
+              ? 'Nearby repetitions, clichés, and long sentences'
+              : 'Повтори поруч, кліше та довгі речення'}
           </p>
           {!hasActiveChapter ? (
             <p className="text-xs text-[var(--text-muted)]">
-              Аналіз стилю з’явиться після вибору розділу.
+              {isEn
+                ? 'Style analysis will appear once a chapter is selected.'
+                : 'Аналіз стилю з’явиться після вибору розділу.'}
             </p>
           ) : (
             <>
               {/* Filter Tabs */}
               <div className="grid grid-cols-2 gap-1.5">
-                {FILTER_TABS.map((tab) => {
+                {filterTabs.map((tab) => {
                   const active = filter === tab.id;
                   const count = analysis.counts[tab.id];
                   return (
@@ -189,12 +197,16 @@ export function StyleLinterCard({
               {filteredFindings.length === 0 ? (
                 <div className="p-3 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                   <CheckCircle2 className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
-                  <span>Зауважень не знайдено — текст звучить чисто!</span>
+                  <span>
+                    {isEn
+                      ? 'No style issues found — the prose reads cleanly!'
+                      : 'Зауважень не знайдено — текст звучить чисто!'}
+                  </span>
                 </div>
               ) : (
                 <ul className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
                   {filteredFindings.map((item) => {
-                    const badge = FINDING_KIND_BADGES[item.kind];
+                    const badge = findingKindBadges[item.kind];
                     return (
                       <li key={item.id}>
                         <button
@@ -202,7 +214,11 @@ export function StyleLinterCard({
                           onClick={() =>
                             onSelectSpan(item.startOffset, item.endOffset)
                           }
-                          title="Натисніть, щоб виділити в тексті розділу"
+                          title={
+                            isEn
+                              ? 'Click to highlight in chapter text'
+                              : 'Натисніть, щоб виділити в тексті розділу'
+                          }
                           className="w-full text-left p-2.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)]/80 hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors space-y-1"
                         >
                           <div className="flex items-center justify-between gap-1.5">
@@ -242,7 +258,11 @@ export function StyleLinterCard({
                   aria-expanded={dictionaryOpen}
                   className="w-full flex items-center justify-between gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--gold-primary)] transition-colors"
                 >
-                  <span>Словник кліше ({customWords.length})</span>
+                  <span>
+                    {isEn
+                      ? `Cliché Dictionary (${customWords.length})`
+                      : `Словник кліше (${customWords.length})`}
+                  </span>
                   {dictionaryOpen ? (
                     <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                   ) : (
@@ -260,15 +280,23 @@ export function StyleLinterCard({
                         type="text"
                         value={newWordDraft}
                         onChange={(e) => setNewWordDraft(e.target.value)}
-                        placeholder="Додати слово або фразу…"
-                        aria-label="Нове слово або фраза для словника кліше"
+                        placeholder={
+                          isEn ? 'Add word or phrase…' : 'Додати слово або фразу…'
+                        }
+                        aria-label={
+                          isEn
+                            ? 'New word or phrase for cliché dictionary'
+                            : 'Нове слово або фраза для словника кліше'
+                        }
                         className="flex-1 min-w-0 h-8 px-2.5 rounded bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--gold-primary)]"
                       />
                       <button
                         type="submit"
                         disabled={!newWordDraft.trim()}
-                        title="Додати до словника"
-                        aria-label="Додати до словника"
+                        title={isEn ? 'Add to dictionary' : 'Додати до словника'}
+                        aria-label={
+                          isEn ? 'Add to dictionary' : 'Додати до словника'
+                        }
                         className="h-8 w-8 rounded bg-[var(--bg-active)] border border-[var(--gold-border)] hover:border-[var(--gold-primary)] text-[var(--gold-primary)] inline-flex items-center justify-center disabled:opacity-40 transition-colors shrink-0"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -277,8 +305,9 @@ export function StyleLinterCard({
 
                     {customWords.length === 0 ? (
                       <p className="text-[11px] text-[var(--text-muted)]">
-                        Словник порожній. Додайте слова-паразити або штампи, які
-                        хочете відстежувати.
+                        {isEn
+                          ? 'Dictionary is empty. Add filler words or clichés you want to track.'
+                          : 'Словник порожній. Додайте слова-паразити або штампи, які хочете відстежувати.'}
                       </p>
                     ) : (
                       <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
@@ -293,8 +322,12 @@ export function StyleLinterCard({
                             <button
                               type="button"
                               onClick={() => handleRemoveWord(word)}
-                              title={`Видалити «${word}»`}
-                              aria-label={`Видалити ${word}`}
+                              title={
+                                isEn ? `Remove “${word}”` : `Видалити «${word}»`
+                              }
+                              aria-label={
+                                isEn ? `Remove ${word}` : `Видалити ${word}`
+                              }
                               className="text-[var(--text-muted)] hover:text-[var(--danger-text)] transition-colors"
                             >
                               <X className="w-3 h-3" />
@@ -311,7 +344,7 @@ export function StyleLinterCard({
                         className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--gold-primary)] transition-colors"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Скинути</span>
+                        <span>{isEn ? 'Reset' : 'Скинути'}</span>
                       </button>
                     </div>
                   </div>

@@ -4,6 +4,7 @@ import {
   SYSTEM_RELATION_TYPES,
   SYSTEM_WORLD_CATEGORIES,
   WORLD_FIELD_TYPE_ORDER,
+  type InterfaceLanguage,
   type RelationDirection,
   type RelationTypeDef,
   type WorldCategoryDef,
@@ -18,6 +19,11 @@ import {
   type WorldSchema,
   type WorldSubtypeDef,
 } from '../types/models';
+import {
+  getLocalizedCategoryLabel,
+  getLocalizedRelationDisplayLabel,
+  getLocalizedSubtypeLabel,
+} from '../i18n/taxonomy';
 
 export const MAX_ENTITY_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
@@ -472,30 +478,24 @@ export function normalizeWorldSchema(raw: unknown): WorldSchema {
 
 export function getCategoryLabel(
   categoryCode: string,
-  schema?: WorldSchema | null
+  schema?: WorldSchema | null,
+  lang: InterfaceLanguage = 'uk'
 ): string {
-  const fromSchema = schema?.categories.find((c) => c.code === categoryCode);
-  if (fromSchema) return fromSchema.label;
-  const fromSystem = SYSTEM_WORLD_CATEGORIES.find(
-    (c) => c.code === categoryCode
-  );
-  return fromSystem?.label ?? categoryCode;
+  return getLocalizedCategoryLabel(categoryCode, schema ?? undefined, lang);
 }
 
 export function getSubtypeLabel(
   subtypeCode: string | null | undefined,
   schema?: WorldSchema | null,
-  categoryCode?: string
+  categoryCode?: string,
+  lang: InterfaceLanguage = 'uk'
 ): string | null {
-  if (!subtypeCode) return null;
-  const fromSchema = schema?.subtypes.find(
-    (s) =>
-      s.code === subtypeCode &&
-      (!categoryCode || s.categoryCode === categoryCode)
+  return getLocalizedSubtypeLabel(
+    subtypeCode,
+    schema ?? undefined,
+    categoryCode,
+    lang
   );
-  if (fromSchema) return fromSchema.label;
-  const fromSystem = LOCATION_SUBTYPES.find((s) => s.code === subtypeCode);
-  return fromSystem?.label ?? subtypeCode;
 }
 
 export function getSubtypesForCategory(
@@ -800,9 +800,14 @@ export function isNonEmptyFieldValue(value: WorldFieldValue | undefined): boolea
   return false;
 }
 
-export function formatFieldValueForDisplay(value: WorldFieldValue): string {
+export function formatFieldValueForDisplay(
+  value: WorldFieldValue,
+  lang: InterfaceLanguage = 'uk'
+): string {
   if (value === null || value === undefined) return '—';
-  if (typeof value === 'boolean') return value ? 'Так' : 'Ні';
+  if (typeof value === 'boolean') {
+    return value ? (lang === 'en' ? 'Yes' : 'Так') : lang === 'en' ? 'No' : 'Ні';
+  }
   if (typeof value === 'number') return String(value);
   if (Array.isArray(value)) return value.join(', ');
   return value;
@@ -878,7 +883,7 @@ export function getArchivedOrOrphanedFieldEntries(
       code,
       label: def?.label ?? code,
       reason: def && !def.archived ? 'moved' : 'archived',
-      entry,
+    entry,
     });
   }
   return result;
@@ -953,7 +958,8 @@ export function parseSelectOptionsInput(raw: string): string[] {
 }
 
 export async function readLocalEntityImage(
-  file: File
+  file: File,
+  lang: InterfaceLanguage = 'uk'
 ): Promise<{ ok: true; dataUrl: string } | { ok: false; error: string }> {
   const hasValidMime = ALLOWED_IMAGE_MIME_TYPES.has(file.type.toLowerCase());
   const hasValidExt = ALLOWED_IMAGE_EXTENSIONS.test(file.name);
@@ -962,7 +968,9 @@ export async function readLocalEntityImage(
     return {
       ok: false,
       error:
-        'Непідтримуваний формат зображення. Оберіть файл .png, .jpg, .jpeg або .webp.',
+        lang === 'en'
+          ? 'Unsupported image format. Please choose a .png, .jpg, .jpeg, or .webp file.'
+          : 'Непідтримуваний формат зображення. Оберіть файл .png, .jpg, .jpeg або .webp.',
     };
   }
 
@@ -970,7 +978,10 @@ export async function readLocalEntityImage(
     const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
     return {
       ok: false,
-      error: `Зображення завелике (${sizeMb} МБ). Максимально допустимий розмір — 2 МБ.`,
+      error:
+        lang === 'en'
+          ? `Image is too large (${sizeMb} MB). Maximum allowed size is 2 MB.`
+          : `Зображення завелике (${sizeMb} МБ). Максимально допустимий розмір — 2 МБ.`,
     };
   }
 
@@ -985,14 +996,20 @@ export async function readLocalEntityImage(
       } else {
         resolve({
           ok: false,
-          error: 'Не вдалося прочитати вибране зображення.',
+          error:
+            lang === 'en'
+              ? 'Could not read the selected image.'
+              : 'Не вдалося прочитати вибране зображення.',
         });
       }
     };
     reader.onerror = () => {
       resolve({
         ok: false,
-        error: 'Помилка читання локального файлу зображення.',
+        error:
+          lang === 'en'
+            ? 'Error reading local image file.'
+            : 'Помилка читання локального файлу зображення.',
       });
     };
     reader.readAsDataURL(file);
@@ -1023,20 +1040,15 @@ export function getOrderedRelationTypes(
 export function getRelationDisplayLabel(
   relation: WorldRelation,
   schema?: WorldSchema | null,
-  perspectiveEntityId?: string
+  perspectiveEntityId?: string,
+  lang: InterfaceLanguage = 'uk'
 ): string {
-  const override = relation.labelOverride?.trim();
-  if (override) return override;
-  const typeDef = getRelationTypeDef(relation.relationTypeCode, schema);
-  if (
-    perspectiveEntityId &&
-    perspectiveEntityId === relation.targetEntityId &&
-    relation.direction === 'directed' &&
-    typeDef?.reverseLabel?.trim()
-  ) {
-    return typeDef.reverseLabel.trim();
-  }
-  return typeDef?.label ?? relation.relationTypeCode;
+  return getLocalizedRelationDisplayLabel(
+    relation,
+    schema ?? undefined,
+    perspectiveEntityId,
+    lang
+  );
 }
 
 export function isCategoryAllowedForRelation(

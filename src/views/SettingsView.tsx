@@ -4,10 +4,12 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
+  Code2,
   Download,
   ExternalLink,
   FileText,
   FolderOpen,
+  Globe,
   HardDrive,
   Heart,
   History,
@@ -24,7 +26,6 @@ import { openMonobankSupportJar } from '../constants/support';
 import type { LinkedDocumentPullPreview } from '../hooks/useStudioStore';
 import {
   DEFAULT_EDITOR_HOTKEYS,
-  HOTKEY_ACTION_LABELS,
   HOTKEY_ACTION_ORDER,
   type BookProject,
   type ChangelogEntry,
@@ -32,6 +33,7 @@ import {
   type EditorFontFamily,
   type EditorHotkeyAction,
   type EditorSettings,
+  type InterfaceLanguage,
   type ManuscriptStructure,
   type ProjectSnapshot,
   type StorageMode,
@@ -42,6 +44,7 @@ import { OrnateCard } from '../components/OrnateCard';
 import { ConfirmModal } from '../components/Modals';
 import { ChangelogModal } from '../components/ChangelogModal';
 import { BookExportCard } from '../components/BookExportCard';
+import { CustomSelect } from '../components/CustomSelect';
 import type { BookExportFormat, BookExportOptions } from '../utils/bookExport';
 import {
   parseAndVerifyProjectZip,
@@ -59,6 +62,8 @@ import {
   formatTimeShortUk,
   pluralizeUk,
 } from '../utils/textMetrics';
+import { useI18n } from '../i18n/I18nContext';
+import type { TranslationKey } from '../i18n/uk';
 
 interface SettingsViewProps {
   project: BookProject | null;
@@ -112,11 +117,13 @@ interface SettingsViewProps {
   onDeleteProject: (projectId: string) => void;
 }
 
-const FONT_LABELS: { id: EditorFontFamily; label: string; sampleClass: string }[] = [
-  { id: 'serif', label: 'Антиква (Serif)', sampleClass: 'font-editorial' },
-  { id: 'sans', label: 'Гротеск (Sans)', sampleClass: 'font-ui' },
-  { id: 'mono', label: 'Моноширинний (Mono)', sampleClass: 'font-code' },
-];
+const HOTKEY_ACTION_LABEL_KEYS: Record<EditorHotkeyAction, TranslationKey> = {
+  toggleTypographyMenu: 'hotkey.toggleTypographyMenu',
+  toggleDrawer: 'hotkey.toggleDrawer',
+  toggleFocusMode: 'hotkey.toggleFocusMode',
+  toggleSearch: 'hotkey.toggleSearch',
+  toggleGlobalSearch: 'hotkey.toggleGlobalSearch',
+};
 
 export function SettingsView({
   project,
@@ -152,6 +159,7 @@ export function SettingsView({
   onUpdateProjectMeta,
   onDeleteProject,
 }: SettingsViewProps) {
+  const { lang, t } = useI18n();
   const [title, setTitle] = useState(project?.title ?? '');
   const [author, setAuthor] = useState(project?.author ?? '');
   const [description, setDescription] = useState(project?.description ?? '');
@@ -167,17 +175,48 @@ export function SettingsView({
   } | null>(null);
   const [pendingLinkedPull, setPendingLinkedPull] =
     useState<LinkedDocumentPullPreview | null>(null);
-  const [linkedFallbackNote, setLinkedFallbackNote] = useState<string | null>(
-    null
-  );
+  const [linkedFallbackKind, setLinkedFallbackKind] = useState<
+    'sandbox' | 'needs_file' | null
+  >(null);
   const [pullAfterFallbackPick, setPullAfterFallbackPick] = useState(false);
 
   const hotkeysSectionRef = useRef<HTMLDivElement>(null);
   const zipFileInputRef = useRef<HTMLInputElement>(null);
   const linkedDocInputRef = useRef<HTMLInputElement>(null);
+  const showTechnicalDetails = settings.showTechnicalDetails === true;
+
+  const localizedStorageLabel =
+    storageLabel === 'Локальна папка'
+      ? t('storage.localFolder')
+      : storageLabel === 'Сховище браузера'
+      ? t('storage.browserStorage')
+      : storageLabel;
+
+  const languageOptions = useMemo(
+    () => [
+      { value: 'uk', label: t('settings.langUk') },
+      { value: 'en', label: t('settings.langEn') },
+    ],
+    [t]
+  );
+
+  const fontItems = useMemo<
+    { id: EditorFontFamily; label: string; sampleClass: string }[]
+  >(
+    () => [
+      {
+        id: 'serif',
+        label: t('settings.fontSerif'),
+        sampleClass: 'font-editorial',
+      },
+      { id: 'sans', label: t('settings.fontSans'), sampleClass: 'font-ui' },
+      { id: 'mono', label: t('settings.fontMono'), sampleClass: 'font-code' },
+    ],
+    [t]
+  );
 
   const handleChooseLinkedDoc = async () => {
-    setLinkedFallbackNote(null);
+    setLinkedFallbackKind(null);
     if (!onPickLinkedDocument) {
       if (linkedDocInputRef.current) {
         linkedDocInputRef.current.value = '';
@@ -188,9 +227,7 @@ export function SettingsView({
     const res = await onPickLinkedDocument();
     if (res.status === 'fallback_input') {
       setPullAfterFallbackPick(false);
-      setLinkedFallbackNote(
-        'Прямий доступ до файлу обмежений пісочницею браузера — обрано режим разового читання/завантаження файлу.'
-      );
+      setLinkedFallbackKind('sandbox');
       if (linkedDocInputRef.current) {
         linkedDocInputRef.current.value = '';
         linkedDocInputRef.current.click();
@@ -217,9 +254,7 @@ export function SettingsView({
       setPendingLinkedPull(res.preview);
     } else if (res.status === 'needs_file') {
       setPullAfterFallbackPick(true);
-      setLinkedFallbackNote(
-        'Оберіть пов’язаний файл (.md / .txt), щоб прочитати актуальний текст для синхронізації.'
-      );
+      setLinkedFallbackKind('needs_file');
       if (linkedDocInputRef.current) {
         linkedDocInputRef.current.value = '';
         linkedDocInputRef.current.click();
@@ -244,7 +279,7 @@ export function SettingsView({
       const res = await parseAndVerifyProjectZip(file);
       if (!res.ok) {
         (onNotifyError ?? onNotifyWarning)?.(
-          `${res.error} Наявні дані не змінено.`
+          t('settings.zipErrorUnchanged', { error: res.error })
         );
         return;
       }
@@ -291,9 +326,7 @@ export function SettingsView({
         if (res.reason === 'cancel') {
           setCapturingAction(null);
         } else if (res.reason === 'missing_modifier') {
-          onNotifyWarning?.(
-            'Для гарячої клавіші додайте Ctrl або Alt (наприклад, Ctrl + D).'
-          );
+          onNotifyWarning?.(t('settings.hotkeysMissingMod'));
         }
         return;
       }
@@ -303,9 +336,10 @@ export function SettingsView({
       );
       if (conflictingAction) {
         onNotifyWarning?.(
-          `Комбінація «${formatHotkeyLabel(
-            res.combo
-          )}» вже призначена для дії «${HOTKEY_ACTION_LABELS[conflictingAction]}».`
+          t('settings.hotkeysConflict', {
+            combo: formatHotkeyLabel(res.combo),
+            action: t(HOTKEY_ACTION_LABEL_KEYS[conflictingAction]),
+          })
         );
         return;
       }
@@ -334,7 +368,7 @@ export function SettingsView({
       window.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('mousedown', handleMouseDownOutside);
     };
-  }, [capturingAction, hotkeys, onNotifyWarning, onUpdateSettings]);
+  }, [capturingAction, hotkeys, onNotifyWarning, onUpdateSettings, t]);
 
   const handleSaveProjectMeta = (e: React.FormEvent) => {
     e.preventDefault();
@@ -358,23 +392,51 @@ export function SettingsView({
       <div className="max-w-4xl mx-auto space-y-6">
         <header className="pb-4 border-b border-[var(--gold-divider)]">
           <h1 className="font-display text-4xl font-semibold text-[var(--text-primary)] tracking-wide">
-            Налаштування
+            {t('settings.title')}
           </h1>
           <p className="text-sm text-[var(--text-muted)] mt-1">
-            Оформлення редактора, локальне сховище та резервне копіювання проєктів
+            {t('settings.subtitle')}
           </p>
         </header>
 
-        {/* 1. Theme & Editor Typography */}
+        {/* 1. Interface Language & Editor Theme / Typography */}
         <OrnateCard as="section" contentClassName="p-6 space-y-6">
           <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-            Тема та типографіка редактора
+            {t('settings.appearanceTitle')}
           </h2>
+
+          {/* Interface Language Selector (Stage 9A) */}
+          <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <Globe className="w-5 h-5 text-[var(--gold-primary)] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-[var(--text-primary)]">
+                  {t('settings.languageTitle')}
+                </div>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                  {t('settings.languageDesc')}
+                </p>
+              </div>
+            </div>
+
+            <div className="w-full sm:w-56 shrink-0">
+              <CustomSelect
+                value={lang}
+                options={languageOptions}
+                ariaLabel={t('settings.languageAria')}
+                onChange={(val) =>
+                  onUpdateSettings({
+                    language: (val === 'en' ? 'en' : 'uk') as InterfaceLanguage,
+                  })
+                }
+              />
+            </div>
+          </div>
 
           {/* Theme Selector */}
           <div>
             <div className="text-xs font-medium text-[var(--text-muted)] mb-2">
-              Колірна тема
+              {t('settings.colorTheme')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
@@ -388,9 +450,11 @@ export function SettingsView({
               >
                 <Moon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
                 <div>
-                  <div className="text-sm font-medium">Темна (Обсидіан і золото)</div>
+                  <div className="text-sm font-medium">
+                    {t('settings.themeDarkTitle')}
+                  </div>
                   <div className="text-xs text-[var(--text-muted)]">
-                    Глибокий теплий фон для тривалого письма
+                    {t('settings.themeDarkDesc')}
                   </div>
                 </div>
               </button>
@@ -406,9 +470,11 @@ export function SettingsView({
               >
                 <Sun className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
                 <div>
-                  <div className="text-sm font-medium">Світла (Античний пергамент)</div>
+                  <div className="text-sm font-medium">
+                    {t('settings.themeLightTitle')}
+                  </div>
                   <div className="text-xs text-[var(--text-muted)]">
-                    Теплий паперовий фон для денного освітлення
+                    {t('settings.themeLightDesc')}
                   </div>
                 </div>
               </button>
@@ -418,10 +484,10 @@ export function SettingsView({
           {/* Font Family */}
           <div>
             <div className="text-xs font-medium text-[var(--text-muted)] mb-2">
-              Шрифт рукопису
+              {t('settings.manuscriptFont')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {FONT_LABELS.map((item) => (
+              {fontItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -442,8 +508,11 @@ export function SettingsView({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="setting-font-size" className="text-[var(--text-muted)]">
-                  Розмір шрифту
+                <label
+                  htmlFor="setting-font-size"
+                  className="text-[var(--text-muted)]"
+                >
+                  {t('settings.fontSize')}
                 </label>
                 <span className="text-[var(--text-primary)] font-medium tabular-nums">
                   {settings.fontSize} px
@@ -465,8 +534,11 @@ export function SettingsView({
 
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="setting-line-height" className="text-[var(--text-muted)]">
-                  Міжрядковий інтервал
+                <label
+                  htmlFor="setting-line-height"
+                  className="text-[var(--text-muted)]"
+                >
+                  {t('settings.lineHeight')}
                 </label>
                 <span className="text-[var(--text-primary)] font-medium tabular-nums">
                   {settings.lineHeight.toFixed(2)}
@@ -488,8 +560,11 @@ export function SettingsView({
 
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="setting-scale" className="text-[var(--text-muted)]">
-                  Масштаб тексту
+                <label
+                  htmlFor="setting-scale"
+                  className="text-[var(--text-muted)]"
+                >
+                  {t('settings.textScale')}
                 </label>
                 <span className="text-[var(--text-primary)] font-medium tabular-nums">
                   {scale}%
@@ -511,8 +586,11 @@ export function SettingsView({
 
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="setting-max-width" className="text-[var(--text-muted)]">
-                  Ширина тексту
+                <label
+                  htmlFor="setting-max-width"
+                  className="text-[var(--text-muted)]"
+                >
+                  {t('settings.textWidth')}
                 </label>
                 <span className="text-[var(--text-primary)] font-medium tabular-nums">
                   {settings.maxWidth} px
@@ -537,17 +615,17 @@ export function SettingsView({
           <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="text-sm font-medium text-[var(--text-primary)]">
-                Автоматичне закриття меню типографіки (30 с)
+                {t('settings.typoAutoCloseTitle')}
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
-                Закривати панель символів через 30 секунд без дій у ній
+                {t('settings.typoAutoCloseDesc')}
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={typographyMenuAutoClose}
-              aria-label="Автоматичне закриття меню типографіки (30 с)"
+              aria-label={t('settings.typoAutoCloseTitle')}
               onClick={() =>
                 onUpdateSettings({
                   typographyMenuAutoClose: !typographyMenuAutoClose,
@@ -573,17 +651,17 @@ export function SettingsView({
           <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="text-sm font-medium text-[var(--text-primary)]">
-                Власне контекстне меню (ПКМ при виділенні)
+                {t('settings.customCtxTitle')}
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
-                Показувати письменницьке меню при натисканні ПКМ на виділеному тексті. Shift + ПКМ завжди відкриває стандартне меню браузера.
+                {t('settings.customCtxDesc')}
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={customContextMenu}
-              aria-label="Власне контекстне меню (ПКМ при виділенні)"
+              aria-label={t('settings.customCtxTitle')}
               onClick={() =>
                 onUpdateSettings({
                   customContextMenu: !customContextMenu,
@@ -613,10 +691,10 @@ export function SettingsView({
           >
             <div className="min-w-0">
               <div className="text-sm font-medium text-[var(--text-primary)]">
-                Постійний ПКМ у рукописі
+                {t('settings.alwaysCtxTitle')}
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
-                Відкривати власне контекстне меню в редакторі рукопису навіть без виділеного тексту. Shift + ПКМ завжди відкриває стандартне меню браузера.
+                {t('settings.alwaysCtxDesc')}
               </p>
             </div>
             <button
@@ -625,7 +703,7 @@ export function SettingsView({
               disabled={!customContextMenu}
               aria-disabled={!customContextMenu}
               aria-checked={alwaysCustomContextMenu}
-              aria-label="Постійний ПКМ у рукописі"
+              aria-label={t('settings.alwaysCtxTitle')}
               onClick={() => {
                 if (!customContextMenu) return;
                 onUpdateSettings({
@@ -651,7 +729,7 @@ export function SettingsView({
           {/* Live Preview */}
           <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)]">
             <div className="text-[11px] text-[var(--text-muted)] mb-2">
-              Попередній перегляд тексту в редакторі
+              {t('settings.previewLabel')}
             </div>
             <p
               className={`text-[var(--text-primary)] ${previewFontClass}`}
@@ -660,7 +738,7 @@ export function SettingsView({
                 lineHeight: settings.lineHeight,
               }}
             >
-              Серед тиші вечірньої майстерні народжується перший рядок нової книги — спокійний, чистий і зосереджений.
+              {t('settings.previewSample')}
             </p>
           </div>
         </OrnateCard>
@@ -673,13 +751,11 @@ export function SettingsView({
                 <div className="flex items-center gap-2">
                   <Keyboard className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
                   <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                    Гарячі клавіші
+                    {t('settings.hotkeysTitle')}
                   </h2>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                  Комбінації прив&apos;язані до фізичних клавіш (працюють однаково
-                  в українській та англійській розкладках). Натисніть на
-                  поточну комбінацію, щоб перепризначити її.
+                  {t('settings.hotkeysDesc')}
                 </p>
               </div>
 
@@ -695,7 +771,7 @@ export function SettingsView({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap self-start sm:self-center shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                <span>Скинути за замовчуванням</span>
+                <span>{t('settings.hotkeysReset')}</span>
               </button>
             </div>
 
@@ -710,16 +786,15 @@ export function SettingsView({
                   >
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-[var(--text-primary)]">
-                        {HOTKEY_ACTION_LABELS[action]}
+                        {t(HOTKEY_ACTION_LABEL_KEYS[action])}
                       </div>
                       {isCapturing ? (
                         <div className="text-[11px] text-[var(--gold-primary)] mt-0.5">
-                          Натисніть Ctrl / Alt / Shift + клавішу або Esc для
-                          скасування
+                          {t('settings.hotkeysCapturingHint')}
                         </div>
                       ) : (
                         <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                          Діє у робочому просторі «Рукопис»
+                          {t('settings.hotkeysWorkspaceHint')}
                         </div>
                       )}
                     </div>
@@ -738,7 +813,7 @@ export function SettingsView({
                       }`}
                     >
                       {isCapturing
-                        ? 'Натисніть комбінацію…'
+                        ? t('settings.hotkeysPressCombo')
                         : formatHotkeyLabel(combo)}
                     </button>
                   </div>
@@ -751,7 +826,7 @@ export function SettingsView({
         {/* 2. Local Storage & Backup */}
         <OrnateCard as="section" contentClassName="p-6 space-y-5">
           <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-            Локальне сховище та резервні копії
+            {t('settings.storageTitle')}
           </h2>
 
           <div className="p-4 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -759,17 +834,23 @@ export function SettingsView({
               <HardDrive className="w-5 h-5 text-[var(--gold-primary)] shrink-0 mt-0.5" />
               <div>
                 <div className="text-sm font-medium text-[var(--text-primary)]">
-                  Активний режим: {storageLabel}
+                  {t('settings.activeMode', { mode: localizedStorageLabel })}
                   {folderName ? ` (${folderName})` : ''}
                 </div>
                 <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                   {storageMode === 'filesystem'
-                    ? 'Файли проєкту зберігаються напряму в обраній локальній папці (project.json, manuscript/structure.json, manuscript/chapters/*.md, notes/chapter-notes.json, notes/fragment-notes.json, world/*, history/changelog.jsonl).'
-                    : 'Дані автоматично зберігаються локально в IndexedDB вашого браузера без передачі на зовнішні сервери.'}
+                    ? showTechnicalDetails
+                      ? t('settings.storageFsTech')
+                      : t('settings.storageFsHuman')
+                    : showTechnicalDetails
+                    ? t('settings.storageIdbTech')
+                    : t('settings.storageIdbHuman')}
                 </p>
                 {fsSupport.reason && storageMode === 'indexeddb' && (
                   <p className="text-xs text-[var(--gold-primary)] mt-1.5">
-                    {fsSupport.reason}
+                    {showTechnicalDetails && lang === 'uk'
+                      ? fsSupport.reason
+                      : t('settings.storageFallbackHuman')}
                   </p>
                 )}
               </div>
@@ -782,7 +863,9 @@ export function SettingsView({
                   onClick={onSwitchToIndexedDb}
                   className="px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
                 >
-                  Перейти на IndexedDB
+                  {showTechnicalDetails
+                    ? t('settings.switchToIdbTech')
+                    : t('settings.switchToIdbHuman')}
                 </button>
               ) : (
                 <button
@@ -791,7 +874,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                  <span>Підключити локальну папку</span>
+                  <span>{t('settings.connectLocalFolder')}</span>
                 </button>
               )}
             </div>
@@ -803,18 +886,18 @@ export function SettingsView({
               <Archive className="w-5 h-5 text-[var(--gold-primary)] shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-sm font-medium text-[var(--text-primary)]">
-                  Папка для бекапів
+                  {t('settings.backupFolderTitle')}
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
                   {settings.backupFolderPath || settings.backupFolderName ? (
                     <>
-                      Обрано:{' '}
+                      {t('settings.backupFolderSelected')}{' '}
                       <span className="font-code text-[var(--gold-primary)]">
                         {settings.backupFolderPath || settings.backupFolderName}
                       </span>
                     </>
                   ) : (
-                    'Не обрано — стандартне завантаження браузера'
+                    t('settings.backupFolderNone')
                   )}
                 </p>
               </div>
@@ -827,7 +910,7 @@ export function SettingsView({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
               >
                 <FolderOpen className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                <span>Обрати папку бекапів</span>
+                <span>{t('settings.chooseBackupFolder')}</span>
               </button>
 
               {(settings.backupFolderName || settings.backupFolderPath) && (
@@ -836,7 +919,7 @@ export function SettingsView({
                   onClick={() => void onClearBackupFolder?.()}
                   className="px-3 py-2 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
                 >
-                  Скинути
+                  {t('settings.resetBackupFolder')}
                 </button>
               )}
             </div>
@@ -860,8 +943,8 @@ export function SettingsView({
               <Archive className="w-4 h-4" />
               <span>
                 {settings.backupFolderName || settings.backupFolderPath
-                  ? 'Зберегти ZIP у папку'
-                  : 'Завантажити ZIP-бекап'}
+                  ? t('settings.saveZipToFolder')
+                  : t('settings.downloadZipBackup')}
               </span>
             </button>
 
@@ -873,7 +956,9 @@ export function SettingsView({
             >
               <Upload className="w-4 h-4 text-[var(--gold-primary)]" />
               <span>
-                {verifyingZip ? 'Перевірка ZIP…' : 'Відновити з ZIP'}
+                {verifyingZip
+                  ? t('settings.verifyingZip')
+                  : t('settings.restoreFromZip')}
               </span>
             </button>
 
@@ -884,7 +969,7 @@ export function SettingsView({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] disabled:opacity-45 transition-colors whitespace-nowrap"
             >
               <Download className="w-4 h-4 text-[var(--gold-primary)]" />
-              <span>Експортувати резервну копію (.json)</span>
+              <span>{t('settings.exportJsonBackup')}</span>
             </button>
 
             <button
@@ -893,7 +978,7 @@ export function SettingsView({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors whitespace-nowrap"
             >
               <Upload className="w-4 h-4 text-[var(--gold-primary)]" />
-              <span>Відновити проєкт із JSON</span>
+              <span>{t('settings.restoreProjectFromJson')}</span>
             </button>
           </div>
         </OrnateCard>
@@ -905,21 +990,19 @@ export function SettingsView({
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Пов&apos;язаний документ рукопису
+                  {t('settings.linkedDocTitle')}
                 </h2>
               </div>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-2xl">
-                Прив&apos;яжіть один канонічний файл{' '}
+                {t('settings.linkedDocDescPrefix')}{' '}
                 <code className="font-code text-[var(--gold-primary)]">
                   .md
                 </code>{' '}
-                або{' '}
+                {t('settings.linkedDocDescOr')}{' '}
                 <code className="font-code text-[var(--gold-primary)]">
                   .txt
                 </code>{' '}
-                до книги, щоб підтягувати оновлення розділів із диска або
-                записувати чистий текст рукопису назад у файл (приватні нотатки,
-                Світ і Зв&apos;язки залишаються недоторканими).
+                {t('settings.linkedDocDescSuffix')}
               </p>
             </div>
 
@@ -936,49 +1019,54 @@ export function SettingsView({
                 {project.linkedDocument ? (
                   <>
                     <div className="text-sm font-medium text-[var(--text-primary)] truncate">
-                      Документ:{' '}
+                      {t('settings.linkedDocLabel')}{' '}
                       <span className="font-code text-[var(--gold-primary)]">
                         {project.linkedDocument.fileName}
                       </span>
                     </div>
-                    {project.linkedDocument.filePath && (
-                      <div className="text-xs font-code text-[var(--text-muted)] truncate">
-                        Шлях: {project.linkedDocument.filePath}
-                      </div>
-                    )}
+                    {showTechnicalDetails &&
+                      project.linkedDocument.filePath && (
+                        <div className="text-xs font-code text-[var(--text-muted)] truncate">
+                          {t('settings.linkedDocPath', {
+                            path: project.linkedDocument.filePath,
+                          })}
+                        </div>
+                      )}
                     <div className="text-xs text-[var(--text-secondary)]">
                       {project.linkedDocument.lastSyncedAt ? (
                         <>
-                          Остання синхронізація:{' '}
+                          {t('settings.linkedDocLastSynced')}{' '}
                           <span className="tabular-nums">
                             {formatDateShortUk(
                               project.linkedDocument.lastSyncedAt
                             )}{' '}
-                            о{' '}
+                            {t('settings.linkedDocAt')}{' '}
                             {formatTimeShortUk(
                               project.linkedDocument.lastSyncedAt
                             )}
                           </span>{' '}
                           (
                           {project.linkedDocument.lastDirection === 'push'
-                            ? 'запис у файл'
-                            : 'підтягнуто з файлу'}
+                            ? t('settings.linkedDocDirPush')
+                            : t('settings.linkedDocDirPull')}
                           )
                         </>
                       ) : (
-                        'Ще не синхронізовано'
+                        t('settings.linkedDocNotSynced')
                       )}
                     </div>
                   </>
                 ) : (
                   <div className="text-xs text-[var(--text-muted)]">
-                    До цієї книги ще не прив&apos;язано зовнішній файл рукопису.
+                    {t('settings.linkedDocEmpty')}
                   </div>
                 )}
 
-                {linkedFallbackNote && (
+                {linkedFallbackKind && (
                   <p className="text-xs text-[var(--gold-primary)] pt-1">
-                    {linkedFallbackNote}
+                    {linkedFallbackKind === 'sandbox'
+                      ? t('settings.linkedDocFallbackSandbox')
+                      : t('settings.linkedDocNeedsFile')}
                   </p>
                 )}
               </div>
@@ -990,7 +1078,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                  <span>Обрати документ (.md / .txt)</span>
+                  <span>{t('settings.linkedDocChooseBtn')}</span>
                 </button>
 
                 {project.linkedDocument && (
@@ -1000,7 +1088,7 @@ export function SettingsView({
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--danger-border)] hover:text-[var(--danger-text)] text-xs text-[var(--text-secondary)] transition-colors whitespace-nowrap"
                   >
                     <Link2Off className="w-3.5 h-3.5" />
-                    <span>Відв&apos;язати</span>
+                    <span>{t('settings.linkedDocUnlinkBtn')}</span>
                   </button>
                 )}
               </div>
@@ -1014,7 +1102,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 transition-all whitespace-nowrap"
                 >
                   <ArrowDownToLine className="w-3.5 h-3.5" />
-                  <span>Підтягнути з файлу</span>
+                  <span>{t('settings.linkedDocPullBtn')}</span>
                 </button>
 
                 <button
@@ -1023,7 +1111,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap"
                 >
                   <ArrowUpFromLine className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                  <span>Записати у файл</span>
+                  <span>{t('settings.linkedDocPushBtn')}</span>
                 </button>
               </div>
             )}
@@ -1046,24 +1134,33 @@ export function SettingsView({
                 <div className="flex items-center gap-2">
                   <History className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
                   <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                    Журнал змін
+                    {t('settings.changelogTitle')}
                   </h2>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-2xl">
-                  Покрокова історія редагувань полів сутностей світу та зв&apos;язків
-                  (формат «Було → Стало», зберігається в{' '}
-                  <code className="font-code text-[var(--gold-primary)]">
-                    history/changelog.jsonl
-                  </code>
-                  ). Ви можете відкотити будь-яке окреме поле без втрати решти
-                  даних.
+                  {showTechnicalDetails ? (
+                    <>
+                      {t('settings.changelogDescTechPrefix')}{' '}
+                      <code className="font-code text-[var(--gold-primary)]">
+                        history/changelog.jsonl
+                      </code>
+                      {t('settings.changelogDescTechSuffix')}
+                    </>
+                  ) : (
+                    t('settings.changelogDescHuman')
+                  )}
                 </p>
               </div>
 
               <div className="flex items-center gap-3 shrink-0">
                 <span className="text-xs text-[var(--text-muted)] tabular-nums whitespace-nowrap">
                   {changelog.length}{' '}
-                  {pluralizeUk(changelog.length, 'запис', 'записи', 'записів')}
+                  {pluralizeUk(
+                    changelog.length,
+                    t('unit.entry.one'),
+                    t('unit.entry.few'),
+                    t('unit.entry.many')
+                  )}
                 </span>
                 <button
                   type="button"
@@ -1071,7 +1168,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors whitespace-nowrap"
                 >
                   <History className="w-4 h-4 text-[var(--gold-primary)]" />
-                  <span>Відкрити журнал змін</span>
+                  <span>{t('settings.openChangelogBtn')}</span>
                 </button>
               </div>
             </div>
@@ -1082,14 +1179,14 @@ export function SettingsView({
         {project && (
           <OrnateCard as="section" contentClassName="p-6 space-y-5">
             <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-              Параметри поточної книги
+              {t('settings.bookParamsTitle')}
             </h2>
 
             <form onSubmit={handleSaveProjectMeta} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-                    Назва книги
+                    {t('settings.bookTitleLabel')}
                   </label>
                   <input
                     type="text"
@@ -1101,7 +1198,7 @@ export function SettingsView({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-                    Автор
+                    {t('settings.bookAuthorLabel')}
                   </label>
                   <input
                     type="text"
@@ -1114,7 +1211,7 @@ export function SettingsView({
 
               <div>
                 <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-                  Опис книги
+                  {t('settings.bookDescLabel')}
                 </label>
                 <textarea
                   rows={3}
@@ -1131,7 +1228,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[var(--danger-bg)] border border-[var(--danger-border)] text-xs font-medium text-[var(--danger-text)] hover:brightness-110 transition-all whitespace-nowrap"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Видалити поточну книгу</span>
+                  <span>{t('settings.deleteCurrentBookBtn')}</span>
                 </button>
 
                 <button
@@ -1139,12 +1236,54 @@ export function SettingsView({
                   disabled={!title.trim()}
                   className="px-5 py-2 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium disabled:opacity-45 transition-all whitespace-nowrap"
                 >
-                  Зберегти зміни
+                  {t('settings.saveChangesBtn')}
                 </button>
               </div>
             </form>
           </OrnateCard>
         )}
+
+        {/* 3.5. Technical Details Visibility Toggle (Stage 8) */}
+        <OrnateCard as="section" contentClassName="p-6">
+          <div className="flex items-start sm:items-center justify-between gap-4">
+            <div className="space-y-1 max-w-2xl">
+              <div className="flex items-center gap-2">
+                <Code2 className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
+                <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
+                  {t('settings.techDetailsTitle')}
+                </h2>
+              </div>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                {t('settings.techDetailsDesc')}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showTechnicalDetails}
+              aria-label={t('settings.techDetailsTitle')}
+              onClick={() =>
+                onUpdateSettings({
+                  showTechnicalDetails: !showTechnicalDetails,
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                showTechnicalDetails
+                  ? 'bg-[var(--gold-primary)] border-[var(--gold-primary)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--gold-border)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                  showTechnicalDetails
+                    ? 'translate-x-6 bg-[var(--cta-text)]'
+                    : 'translate-x-1 bg-[var(--text-muted)]'
+                }`}
+              />
+            </button>
+          </div>
+        </OrnateCard>
 
         {/* 4. Tasteful Author Support (Stage 7D) */}
         <OrnateCard as="section" contentClassName="p-6">
@@ -1153,13 +1292,11 @@ export function SettingsView({
               <div className="flex items-center gap-2">
                 <Heart className="w-5 h-5 text-[var(--gold-primary)] shrink-0" />
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Підтримати автора
+                  {t('settings.supportTitle')}
                 </h2>
               </div>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                Writing Studio PC — повністю офлайн-майстерня без реклами та
-                підписок. Якщо застосунок допомагає вам працювати над книгами,
-                ви можете підтримати розвиток проєкту.
+                {t('settings.supportDesc')}
               </p>
             </div>
 
@@ -1168,7 +1305,7 @@ export function SettingsView({
               onClick={openMonobankSupportJar}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all whitespace-nowrap self-start sm:self-center shrink-0"
             >
-              <span>Підтримати (Моно-банка)</span>
+              <span>{t('settings.supportBtn')}</span>
               <ExternalLink className="w-4 h-4" />
             </button>
           </div>
@@ -1177,22 +1314,24 @@ export function SettingsView({
 
       <ConfirmModal
         open={Boolean(pendingLinkedPull)}
-        title="Підтягнути розділи з пов’язаного документа?"
+        title={t('settings.pullModalTitle')}
         danger={false}
-        confirmLabel="Підтягнути з файлу"
+        confirmLabel={t('settings.pullModalConfirm')}
         description={
           pendingLinkedPull ? (
             <div className="space-y-3">
               <div className="p-3.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] space-y-1.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">Файл:</span>
+                  <span className="text-[var(--text-muted)]">
+                    {t('settings.pullModalFile')}
+                  </span>
                   <span className="font-code text-[var(--gold-primary)] truncate">
                     {pendingLinkedPull.fileName}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--text-muted)]">
-                    Усього розділів у файлі:
+                    {t('settings.pullModalTotalChapters')}
                   </span>
                   <span className="font-medium text-[var(--text-primary)] tabular-nums">
                     {pendingLinkedPull.chapters.length}
@@ -1200,7 +1339,7 @@ export function SettingsView({
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--text-muted)]">
-                    Буде оновлено наявних:
+                    {t('settings.pullModalUpdatedCount')}
                   </span>
                   <span className="font-medium text-[var(--text-primary)] tabular-nums">
                     {pendingLinkedPull.updatedCount}
@@ -1208,7 +1347,7 @@ export function SettingsView({
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--text-muted)]">
-                    Буде додано нових:
+                    {t('settings.pullModalCreatedCount')}
                   </span>
                   <span className="font-medium text-[var(--text-primary)] tabular-nums">
                     {pendingLinkedPull.createdCount}
@@ -1216,9 +1355,7 @@ export function SettingsView({
                 </div>
               </div>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                Енциклопедія «Світу», зв&apos;язки між сутностями, журнал змін та
-                приватні нотатки до розділів і фрагментів залишаться повністю
-                недоторканими.
+                {t('settings.pullModalSafeNotice')}
               </p>
             </div>
           ) : (
@@ -1236,13 +1373,13 @@ export function SettingsView({
 
       <ConfirmModal
         open={deleteModalOpen}
-        title="Видалити книгу?"
+        title={t('settings.deleteModalTitle')}
         description={
           project
-            ? `Ви впевнені, що хочете повністю видалити проєкт «${project.title}», усі його частини, розділи та локальні нотатки? Рекомендуємо попередньо створити резервну копію JSON.`
+            ? t('settings.deleteModalDesc', { title: project.title })
             : ''
         }
-        confirmLabel="Видалити книгу"
+        confirmLabel={t('settings.deleteModalConfirm')}
         onConfirm={() => {
           if (project) onDeleteProject(project.id);
           setDeleteModalOpen(false);
@@ -1252,54 +1389,60 @@ export function SettingsView({
 
       <ConfirmModal
         open={Boolean(pendingZipRestore)}
-        title="Відновити проєкт із ZIP-архіву?"
+        title={t('settings.zipModalTitle')}
         danger={false}
-        confirmLabel="Відновити з ZIP"
+        confirmLabel={t('settings.zipModalConfirm')}
         description={
           pendingZipRestore ? (
             <div className="space-y-3">
               <div className="p-3.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-[var(--text-muted)]">Книга:</span>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {t('settings.zipModalBook')}
+                  </span>
                   <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                     «{pendingZipRestore.manifest.project_title}»
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--text-muted)]">
-                    Дата архіву:
+                    {t('settings.zipModalDate')}
                   </span>
                   <span className="text-xs text-[var(--text-secondary)] tabular-nums">
                     {formatDateShortUk(pendingZipRestore.manifest.exported_at)}{' '}
-                    о{' '}
+                    {t('settings.linkedDocAt')}{' '}
                     {formatTimeShortUk(pendingZipRestore.manifest.exported_at)}
                   </span>
                 </div>
                 <div className="pt-1.5 border-t border-[var(--gold-divider)] flex items-center gap-2 text-xs text-[var(--gold-primary)]">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Цілісність підтверджено (CRC-32 + SHA-256)</span>
+                  <span>
+                    {showTechnicalDetails
+                      ? t('settings.zipModalIntegrityTech')
+                      : t('settings.zipModalIntegrityHuman')}
+                  </span>
                 </div>
                 <div className="text-xs text-[var(--text-secondary)] tabular-nums">
                   {pendingZipRestore.manifest.counts.chapters}{' '}
                   {pluralizeUk(
                     pendingZipRestore.manifest.counts.chapters,
-                    'розділ',
-                    'розділи',
-                    'розділів'
+                    t('unit.chapter.one'),
+                    t('unit.chapter.few'),
+                    t('unit.chapter.many')
                   )}{' '}
                   • {pendingZipRestore.manifest.counts.entities}{' '}
                   {pluralizeUk(
                     pendingZipRestore.manifest.counts.entities,
-                    'сутність',
-                    'сутності',
-                    'сутностей'
+                    t('unit.entity.one'),
+                    t('unit.entity.few'),
+                    t('unit.entity.many')
                   )}{' '}
                   • {pendingZipRestore.manifest.counts.relations}{' '}
                   {pluralizeUk(
                     pendingZipRestore.manifest.counts.relations,
-                    "зв'язок",
-                    "зв'язки",
-                    "зв'язків"
+                    t('unit.relation.one'),
+                    t('unit.relation.few'),
+                    t('unit.relation.many')
                   )}
                 </div>
               </div>
@@ -1310,14 +1453,12 @@ export function SettingsView({
                 <div className="p-3 rounded-md bg-[var(--danger-bg)] border border-[var(--danger-border)] flex items-start gap-2.5 text-xs text-[var(--danger-text)]">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
-                    У робочому просторі вже існує книга з таким ID («
-                    {
-                      projects.find(
-                        (p) => p.id === pendingZipRestore.snapshot.project.id
-                      )?.title
-                    }
-                    »). Підтвердження перезапише її дані версією з цього
-                    ZIP-архіву.
+                    {t('settings.zipModalOverwriteWarn', {
+                      title:
+                        projects.find(
+                          (p) => p.id === pendingZipRestore.snapshot.project.id
+                        )?.title ?? '',
+                    })}
                   </span>
                 </div>
               )}
@@ -1337,13 +1478,18 @@ export function SettingsView({
 
       <ChangelogModal
         open={changelogModalOpen}
-        title={project ? `Журнал змін: ${project.title}` : 'Журнал змін проєкту'}
+        title={
+          project
+            ? t('settings.changelogModalTitleProject', { title: project.title })
+            : t('settings.changelogModalTitleFallback')
+        }
         entries={changelog}
         schema={worldSchema}
         entities={worldEntities}
         chaptersMeta={chaptersMeta}
         onRollback={onRollbackChangelog}
         onClose={() => setChangelogModalOpen(false)}
+        showTechnicalDetails={showTechnicalDetails}
       />
     </div>
   );

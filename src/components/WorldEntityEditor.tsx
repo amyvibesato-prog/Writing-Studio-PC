@@ -64,6 +64,12 @@ import {
   parseCommaSeparatedList,
   readLocalEntityImage,
 } from '../utils/worldUtils';
+import {
+  useI18n,
+  getLocalizedCategoryDefLabel,
+  getLocalizedSubtypeDefLabel,
+  getKnowledgePerspectiveLabel,
+} from '../i18n/I18nContext';
 
 interface WorldEntityEditorProps {
   entity: WorldEntity;
@@ -95,6 +101,7 @@ interface WorldEntityEditorProps {
   onDeleteRelation: (relationId: string) => void;
   onRollbackChangelog: (entryId: string) => Promise<boolean> | void;
   onOpenChapter?: (chapterId: string) => void;
+  showTechnicalDetails?: boolean;
 }
 
 export function WorldEntityEditor({
@@ -118,7 +125,10 @@ export function WorldEntityEditor({
   onDeleteRelation,
   onRollbackChangelog,
   onOpenChapter,
+  showTechnicalDetails = false,
 }: WorldEntityEditorProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [aliasesDraft, setAliasesDraft] = useState(() =>
     formatCommaSeparatedList(entity.aliases)
   );
@@ -172,11 +182,16 @@ export function WorldEntityEditor({
     () =>
       orderedCategories
         .filter((cat) => !cat.archived || cat.code === entity.categoryCode)
-        .map((cat) => ({
-          value: cat.code,
-          label: cat.archived ? `${cat.label} (архів)` : cat.label,
-        })),
-    [orderedCategories, entity.categoryCode]
+        .map((cat) => {
+          const locLabel = getLocalizedCategoryDefLabel(cat, lang);
+          return {
+            value: cat.code,
+            label: cat.archived
+              ? `${locLabel} (${isEn ? 'archived' : 'архів'})`
+              : locLabel,
+          };
+        }),
+    [orderedCategories, entity.categoryCode, lang, isEn]
   );
 
   const flattenedSubtypes = useMemo(
@@ -195,15 +210,17 @@ export function WorldEntityEditor({
 
   const subtypeOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: '', label: 'Без підтипу' },
+      { value: '', label: isEn ? 'No subtype' : 'Без підтипу' },
       ...visibleSubtypes.map(({ subtype, depth }) => ({
         value: subtype.code,
         label:
-          formatIndentedSubtypeLabel(subtype.label, depth) +
-          (subtype.archived ? ' (архів)' : ''),
+          formatIndentedSubtypeLabel(
+            getLocalizedSubtypeDefLabel(subtype, lang),
+            depth
+          ) + (subtype.archived ? (isEn ? ' (archived)' : ' (архів)') : ''),
       })),
     ],
-    [visibleSubtypes]
+    [visibleSubtypes, lang, isEn]
   );
 
   const validParentCandidates = useMemo(
@@ -213,12 +230,16 @@ export function WorldEntityEditor({
 
   const parentOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: '', label: 'Без батьківської сутності' },
+      {
+        value: '',
+        label: isEn ? 'No parent entity' : 'Без батьківської сутності',
+      },
       ...validParentCandidates.map((cand) => {
         const candSub = getSubtypeLabel(
           cand.subtypeCode,
           schema,
-          cand.categoryCode
+          cand.categoryCode,
+          lang
         );
         return {
           value: cand.id,
@@ -226,7 +247,7 @@ export function WorldEntityEditor({
         };
       }),
     ],
-    [validParentCandidates, schema]
+    [validParentCandidates, schema, lang, isEn]
   );
 
   const raceOptions = useMemo<CustomSelectOption[]>(() => {
@@ -234,26 +255,30 @@ export function WorldEntityEditor({
       (r) => !r.archived || r.id === entity.raceId
     );
     return [
-      { value: '', label: 'Не вказано' },
+      { value: '', label: isEn ? 'Not specified' : 'Не вказано' },
       ...items.map((r) => ({
         value: r.id,
-        label: r.archived ? `${r.name} (архів)` : r.name,
+        label: r.archived
+          ? `${r.name} (${isEn ? 'archived' : 'архів'})`
+          : r.name,
       })),
     ];
-  }, [schema.races, entity.raceId]);
+  }, [schema.races, entity.raceId, isEn]);
 
   const speciesOptions = useMemo<CustomSelectOption[]>(() => {
     const items = schema.species.filter(
       (s) => !s.archived || s.id === entity.speciesId
     );
     return [
-      { value: '', label: 'Не вказано' },
+      { value: '', label: isEn ? 'Not specified' : 'Не вказано' },
       ...items.map((s) => ({
         value: s.id,
-        label: s.archived ? `${s.name} (архів)` : s.name,
+        label: s.archived
+          ? `${s.name} (${isEn ? 'archived' : 'архів'})`
+          : s.name,
       })),
     ];
-  }, [schema.species, entity.speciesId]);
+  }, [schema.species, entity.speciesId, isEn]);
 
   const ancestorChain = useMemo(
     () => getAncestorChain(entity, entitiesById),
@@ -287,13 +312,13 @@ export function WorldEntityEditor({
 
   const chapterSourceOptions = useMemo<CustomSelectOption[]>(
     () => [
-      { value: '', label: 'Не вказано' },
+      { value: '', label: isEn ? 'Not specified' : 'Не вказано' },
       ...chaptersMeta.map((ch) => ({
         value: ch.id,
         label: ch.title,
       })),
     ],
-    [chaptersMeta]
+    [chaptersMeta, isEn]
   );
 
   const selectedSourceChapter = entity.sourceChapterId
@@ -343,11 +368,12 @@ export function WorldEntityEditor({
     );
   };
 
-  const categoryLabel = getCategoryLabel(entity.categoryCode, schema);
+  const categoryLabel = getCategoryLabel(entity.categoryCode, schema, lang);
   const subtypeLabel = getSubtypeLabel(
     entity.subtypeCode,
     schema,
-    entity.categoryCode
+    entity.categoryCode,
+    lang
   );
 
   const handleAliasesChange = (value: string) => {
@@ -424,7 +450,7 @@ export function WorldEntityEditor({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const result = await readLocalEntityImage(file);
+    const result = await readLocalEntityImage(file, lang);
     if (!result.ok) {
       onImageError(result.error);
       return;
@@ -446,8 +472,12 @@ export function WorldEntityEditor({
           placeholder={
             field.placeholder ||
             (field.type === 'date_text'
-              ? 'Напр.: Епоха Попелу, 412 р.'
-              : 'Введіть значення…')
+              ? isEn
+                ? 'e.g.: Age of Ash, Year 412'
+                : 'Напр.: Епоха Попелу, 412 р.'
+              : isEn
+                ? 'Enter value…'
+                : 'Введіть значення…')
           }
           className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
         />
@@ -462,7 +492,10 @@ export function WorldEntityEditor({
           value={strVal}
           onChange={(e) => handleCustomFieldChange(field.code, e.target.value)}
           onBlur={onFlush}
-          placeholder={field.placeholder || 'Введіть опис…'}
+          placeholder={
+            field.placeholder ||
+            (isEn ? 'Enter description…' : 'Введіть опис…')
+          }
           className="w-full px-3 py-2 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 resize-y leading-relaxed"
         />
       );
@@ -509,7 +542,7 @@ export function WorldEntityEditor({
               : 'bg-[var(--bg-inset)] dark:bg-[#1A1510] border-[var(--gold-border-soft)] text-[var(--text-muted)] hover:border-[var(--gold-border)]'
           }`}
         >
-          <span>{checked ? 'Так' : 'Ні'}</span>
+          <span>{checked ? (isEn ? 'Yes' : 'Так') : isEn ? 'No' : 'Ні'}</span>
           <span
             className={`w-5 h-5 rounded flex items-center justify-center border transition-colors ${
               checked
@@ -529,10 +562,18 @@ export function WorldEntityEditor({
       const hasMissingSelected =
         selectedStr !== '' && !baseOpts.includes(selectedStr);
       const selectOptions: CustomSelectOption[] = [
-        { value: '', label: field.placeholder || 'Не вибрано' },
+        {
+          value: '',
+          label: field.placeholder || (isEn ? 'Not selected' : 'Не вибрано'),
+        },
         ...baseOpts.map((opt) => ({ value: opt, label: opt })),
         ...(hasMissingSelected
-          ? [{ value: selectedStr, label: `${selectedStr} (застаріле)` }]
+          ? [
+              {
+                value: selectedStr,
+                label: `${selectedStr} (${isEn ? 'legacy' : 'застаріле'})`,
+              },
+            ]
           : []),
       ];
       return (
@@ -555,7 +596,9 @@ export function WorldEntityEditor({
       if (allOpts.length === 0) {
         return (
           <div className="px-3 py-2 rounded-lg bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-xs text-[var(--text-muted)]">
-            Варіанти ще не налаштовані в схемі світу.
+            {isEn
+              ? 'Options are not configured in the world schema yet.'
+              : 'Варіанти ще не налаштовані в схемі світу.'}
           </div>
         );
       }
@@ -599,37 +642,53 @@ export function WorldEntityEditor({
   const deleteWarningParts: string[] = [];
   if (directChildren.length > 0) {
     deleteWarningParts.push(
-      `${directChildren.length} ${pluralizeUk(
-        directChildren.length,
-        'дочірня сутність',
-        'дочірні сутності',
-        'дочірніх сутностей'
-      )} (посилання на батьківську сутність буде очищено)`
+      isEn
+        ? `${directChildren.length} ${
+            directChildren.length === 1 ? 'child entity' : 'child entities'
+          } (parent references will be cleared)`
+        : `${directChildren.length} ${pluralizeUk(
+            directChildren.length,
+            'дочірня сутність',
+            'дочірні сутності',
+            'дочірніх сутностей'
+          )} (посилання на батьківську сутність буде очищено)`
     );
   }
   if (entityRelations.length > 0) {
     deleteWarningParts.push(
-      `${entityRelations.length} ${pluralizeUk(
-        entityRelations.length,
-        "пов'язаний зв'язок",
-        "пов'язані зв'язки",
-        "пов'язаних зв'язків"
-      )} (будуть видалені разом із сутністю)`
+      isEn
+        ? `${entityRelations.length} ${
+            entityRelations.length === 1
+              ? 'linked relationship'
+              : 'linked relationships'
+          } (will be deleted with the entity)`
+        : `${entityRelations.length} ${pluralizeUk(
+            entityRelations.length,
+            "пов'язаний зв'язок",
+            "пов'язані зв'язки",
+            "пов'язаних зв'язків"
+          )} (будуть видалені разом із сутністю)`
     );
   }
   const deleteWarningText =
     deleteWarningParts.length > 0
-      ? `Ви впевнені, що хочете видалити сутність «${entity.name}»? Із нею пов'язано: ${deleteWarningParts.join(
-          ' та '
-        )}. Цю дію неможливо скасувати.`
-      : `Ви впевнені, що хочете видалити сутність «${entity.name}»? Цю дію неможливо скасувати.`;
+      ? isEn
+        ? `Are you sure you want to delete entity "${entity.name}"? Linked items: ${deleteWarningParts.join(
+            ' and '
+          )}. This action cannot be undone.`
+        : `Ви впевнені, що хочете видалити сутність «${entity.name}»? Із нею пов'язано: ${deleteWarningParts.join(
+            ' та '
+          )}. Цю дію неможливо скасувати.`
+      : isEn
+        ? `Are you sure you want to delete entity "${entity.name}"? This action cannot be undone.`
+        : `Ви впевнені, що хочете видалити сутність «${entity.name}»? Цю дію неможливо скасувати.`;
 
   const hasSubtypes = visibleSubtypes.length > 0;
   const canAddRelation = allEntities.length >= 2;
 
   return (
     <aside
-      aria-label="Редактор картки сутності"
+      aria-label={isEn ? 'Entity card editor' : 'Редактор картки сутності'}
       className="w-full lg:w-[460px] xl:w-[540px] shrink-0 h-full flex flex-col bg-[var(--bg-surface)] border-l border-[var(--gold-divider)] overflow-hidden"
     >
       {/* Hidden local image file picker */}
@@ -660,9 +719,15 @@ export function WorldEntityEditor({
             <div className="text-[11px] text-[var(--text-muted)] tabular-nums flex items-center gap-1.5">
               <span>
                 {saveStatus === 'saving'
-                  ? 'Збереження…'
+                  ? isEn
+                    ? 'Saving…'
+                    : 'Збереження…'
                   : saveStatus === 'error'
-                  ? 'Помилка збереження'
+                  ? isEn
+                    ? 'Save error'
+                    : 'Помилка збереження'
+                  : isEn
+                  ? 'Saved'
                   : 'Збережено'}
               </span>
               <span aria-hidden="true">·</span>
@@ -678,11 +743,15 @@ export function WorldEntityEditor({
               onFlush();
               setChangelogModalOpen(true);
             }}
-            title="Історія змін полів сутності"
+            title={
+              isEn
+                ? 'Entity field change history'
+                : 'Історія змін полів сутності'
+            }
             className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
           >
             <History className="w-3.5 h-3.5 text-[var(--gold-primary)] shrink-0" />
-            <span>Історія змін</span>
+            <span>{isEn ? 'History' : 'Історія змін'}</span>
             {entityChangelogCount > 0 && (
               <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
                 ({entityChangelogCount})
@@ -692,8 +761,8 @@ export function WorldEntityEditor({
           <button
             type="button"
             onClick={() => setDeleteConfirmOpen(true)}
-            title="Видалити сутність"
-            aria-label="Видалити сутність"
+            title={isEn ? 'Delete entity' : 'Видалити сутність'}
+            aria-label={isEn ? 'Delete entity' : 'Видалити сутність'}
             className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors"
           >
             <Trash2 className="w-4 h-4" />
@@ -704,8 +773,8 @@ export function WorldEntityEditor({
               onFlush();
               onClose();
             }}
-            title="Закрити картку (Esc)"
-            aria-label="Закрити картку"
+            title={isEn ? 'Close card (Esc)' : 'Закрити картку (Esc)'}
+            aria-label={isEn ? 'Close card' : 'Закрити картку'}
             className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <X className="w-4 h-4" />
@@ -732,8 +801,8 @@ export function WorldEntityEditor({
                     onClick={() =>
                       onUpdate(entity.id, { imageDataUrl: null }, true)
                     }
-                    title="Видалити зображення"
-                    aria-label="Видалити зображення"
+                    title={isEn ? 'Remove image' : 'Видалити зображення'}
+                    aria-label={isEn ? 'Remove image' : 'Видалити зображення'}
                     className="absolute top-1.5 right-1.5 p-1 rounded bg-black/70 text-[#F3EAD8] hover:text-[var(--danger-text)] transition-colors"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -746,7 +815,7 @@ export function WorldEntityEditor({
                     className="w-8 h-8"
                   />
                   <span className="text-[11px] text-[var(--text-muted)]">
-                    Без зображення
+                    {isEn ? 'No image' : 'Без зображення'}
                   </span>
                 </div>
               )}
@@ -758,12 +827,30 @@ export function WorldEntityEditor({
               className="mt-2 w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-border)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             >
               <ImagePlus className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-              <span>{entity.imageDataUrl ? 'Змінити' : 'Завантажити'}</span>
+              <span>
+                {entity.imageDataUrl
+                  ? isEn
+                    ? 'Change'
+                    : 'Змінити'
+                  : isEn
+                    ? 'Upload'
+                    : 'Завантажити'}
+              </span>
             </button>
             <p className="mt-1.5 text-[10px] leading-snug text-[var(--text-muted)] text-center">
-              Локальне зображення (не передається ШІ)
-              <br />
-              PNG, JPG, WebP · до 2 МБ
+              {isEn ? (
+                <>
+                  Local image (never sent to AI)
+                  <br />
+                  PNG, JPG, WebP · up to 2 MB
+                </>
+              ) : (
+                <>
+                  Локальне зображення (не передається ШІ)
+                  <br />
+                  PNG, JPG, WebP · до 2 МБ
+                </>
+              )}
             </p>
           </div>
 
@@ -775,7 +862,7 @@ export function WorldEntityEditor({
                   htmlFor="entity-name-input"
                   className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                 >
-                  Назва сутності
+                  {isEn ? 'Entity Name' : 'Назва сутності'}
                 </label>
                 <ProvenanceBadge
                   status={getEntityFieldProvenance(entity, 'name')}
@@ -789,7 +876,7 @@ export function WorldEntityEditor({
                 value={entity.name}
                 onChange={(e) => onUpdate(entity.id, { name: e.target.value })}
                 onBlur={onFlush}
-                placeholder="Введіть назву…"
+                placeholder={isEn ? 'Enter name…' : 'Введіть назву…'}
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none font-display text-xl font-semibold text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
               />
             </div>
@@ -800,7 +887,7 @@ export function WorldEntityEditor({
                   htmlFor="entity-summary-input"
                   className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                 >
-                  Короткий опис
+                  {isEn ? 'Short Summary' : 'Короткий опис'}
                 </label>
                 <ProvenanceBadge
                   status={getEntityFieldProvenance(entity, 'summary')}
@@ -815,7 +902,11 @@ export function WorldEntityEditor({
                   onUpdate(entity.id, { summary: e.target.value })
                 }
                 onBlur={onFlush}
-                placeholder="Стисла суть сутності для швидкого перегляду в списку…"
+                placeholder={
+                  isEn
+                    ? 'Brief essence of the entity for quick list preview…'
+                    : 'Стисла суть сутності для швидкого перегляду в списку…'
+                }
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 resize-none leading-relaxed"
               />
             </div>
@@ -830,13 +921,13 @@ export function WorldEntityEditor({
                 htmlFor="entity-category-select"
                 className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1"
               >
-                Категорія
+                {isEn ? 'Category' : 'Категорія'}
               </label>
               <CustomSelect
                 id="entity-category-select"
                 value={entity.categoryCode}
                 options={categoryOptions}
-                ariaLabel="Категорія сутності"
+                ariaLabel={isEn ? 'Entity category' : 'Категорія сутності'}
                 onChange={(val) =>
                   onUpdate(
                     entity.id,
@@ -859,8 +950,12 @@ export function WorldEntityEditor({
                     className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
                     {entity.categoryCode === 'LOCATION'
-                      ? 'Підтип локації'
-                      : 'Підтип'}
+                      ? isEn
+                        ? 'Location Subtype'
+                        : 'Підтип локації'
+                      : isEn
+                        ? 'Subtype'
+                        : 'Підтип'}
                   </label>
                   <ProvenanceBadge
                     status={getEntityFieldProvenance(entity, 'subtypeCode')}
@@ -871,7 +966,7 @@ export function WorldEntityEditor({
                   id="entity-subtype-select"
                   value={entity.subtypeCode ?? ''}
                   options={subtypeOptions}
-                  ariaLabel="Підтип сутності"
+                  ariaLabel={isEn ? 'Entity subtype' : 'Підтип сутності'}
                   onChange={(val) =>
                     onUpdate(entity.id, { subtypeCode: val || null }, true)
                   }
@@ -884,7 +979,7 @@ export function WorldEntityEditor({
                     htmlFor="entity-parent-select-inline"
                     className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
-                    Батьківська сутність
+                    {isEn ? 'Parent Entity' : 'Батьківська сутність'}
                   </label>
                   <ProvenanceBadge
                     status={getEntityFieldProvenance(entity, 'parentId')}
@@ -895,7 +990,7 @@ export function WorldEntityEditor({
                   id="entity-parent-select-inline"
                   value={entity.parentId ?? ''}
                   options={parentOptions}
-                  ariaLabel="Батьківська сутність"
+                  ariaLabel={isEn ? 'Parent entity' : 'Батьківська сутність'}
                   onChange={(val) =>
                     onUpdate(entity.id, { parentId: val || null }, true)
                   }
@@ -912,7 +1007,9 @@ export function WorldEntityEditor({
                   htmlFor="entity-parent-select"
                   className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                 >
-                  Батьківська сутність (у межах категорії «{categoryLabel}»)
+                  {isEn
+                    ? `Parent Entity (within "${categoryLabel}")`
+                    : `Батьківська сутність (у межах категорії «${categoryLabel}»)`}
                 </label>
                 <ProvenanceBadge
                   status={getEntityFieldProvenance(entity, 'parentId')}
@@ -923,7 +1020,7 @@ export function WorldEntityEditor({
                 id="entity-parent-select"
                 value={entity.parentId ?? ''}
                 options={parentOptions}
-                ariaLabel="Батьківська сутність"
+                ariaLabel={isEn ? 'Parent entity' : 'Батьківська сутність'}
                 onChange={(val) =>
                   onUpdate(entity.id, { parentId: val || null }, true)
                 }
@@ -940,7 +1037,7 @@ export function WorldEntityEditor({
                     htmlFor="entity-race-select"
                     className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
-                    Раса / народ
+                    {isEn ? 'Race / People' : 'Раса / народ'}
                   </label>
                   <ProvenanceBadge
                     status={getEntityFieldProvenance(entity, 'raceId')}
@@ -954,7 +1051,9 @@ export function WorldEntityEditor({
                     className="inline-flex items-center gap-1 text-[11px] text-[var(--gold-primary)] hover:underline shrink-0"
                   >
                     <SlidersHorizontal className="w-3 h-3" />
-                    <span>Керувати довідником</span>
+                    <span>
+                      {isEn ? 'Manage registry' : 'Керувати довідником'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -962,14 +1061,18 @@ export function WorldEntityEditor({
                 id="entity-race-select"
                 value={entity.raceId ?? ''}
                 options={raceOptions}
-                ariaLabel="Раса або народ персонажа"
+                ariaLabel={
+                  isEn ? 'Character race or people' : 'Раса або народ персонажа'
+                }
                 onChange={(val) =>
                   onUpdate(entity.id, { raceId: val || null }, true)
                 }
               />
               {schema.races.filter((r) => !r.archived).length === 0 && (
                 <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  У довіднику «Раси / народи» ще немає записів.
+                  {isEn
+                    ? 'No entries in the "Races / Peoples" registry yet.'
+                    : 'У довіднику «Раси / народи» ще немає записів.'}
                 </p>
               )}
             </div>
@@ -984,7 +1087,7 @@ export function WorldEntityEditor({
                     htmlFor="entity-species-select"
                     className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
-                    Вид / порода
+                    {isEn ? 'Species / Breed' : 'Вид / порода'}
                   </label>
                   <ProvenanceBadge
                     status={getEntityFieldProvenance(entity, 'speciesId')}
@@ -998,7 +1101,9 @@ export function WorldEntityEditor({
                     className="inline-flex items-center gap-1 text-[11px] text-[var(--gold-primary)] hover:underline shrink-0"
                   >
                     <SlidersHorizontal className="w-3 h-3" />
-                    <span>Керувати довідником</span>
+                    <span>
+                      {isEn ? 'Manage registry' : 'Керувати довідником'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -1006,14 +1111,18 @@ export function WorldEntityEditor({
                 id="entity-species-select"
                 value={entity.speciesId ?? ''}
                 options={speciesOptions}
-                ariaLabel="Вид або порода створіння"
+                ariaLabel={
+                  isEn ? 'Creature species or breed' : 'Вид або порода створіння'
+                }
                 onChange={(val) =>
                   onUpdate(entity.id, { speciesId: val || null }, true)
                 }
               />
               {schema.species.filter((s) => !s.archived).length === 0 && (
                 <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  У довіднику «Види / породи» ще немає записів.
+                  {isEn
+                    ? 'No entries in the "Species / Breeds" registry yet.'
+                    : 'У довіднику «Види / породи» ще немає записів.'}
                 </p>
               )}
             </div>
@@ -1025,7 +1134,7 @@ export function WorldEntityEditor({
               {ancestorChain.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 text-[var(--text-muted)]">
                   <FolderTree className="w-3.5 h-3.5 text-[var(--gold-primary)] shrink-0 mr-1" />
-                  <span>Ієрархія:</span>
+                  <span>{isEn ? 'Hierarchy:' : 'Ієрархія:'}</span>
                   {ancestorChain.map((anc) => (
                     <React.Fragment key={anc.id}>
                       <button
@@ -1047,7 +1156,9 @@ export function WorldEntityEditor({
               {directChildren.length > 0 && (
                 <div>
                   <div className="text-[var(--text-muted)] mb-1.5">
-                    Дочірні сутності ({directChildren.length}):
+                    {isEn
+                      ? `Child entities (${directChildren.length}):`
+                      : `Дочірні сутності (${directChildren.length}):`}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {directChildren.map((child) => (
@@ -1072,7 +1183,7 @@ export function WorldEntityEditor({
           <div className="pt-4 border-t border-[var(--gold-divider)]/70 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
-                Додаткові поля
+                {isEn ? 'Custom Fields' : 'Додаткові поля'}
               </span>
               {onOpenSchemaManager && (
                 <button
@@ -1080,7 +1191,7 @@ export function WorldEntityEditor({
                   onClick={() => onOpenSchemaManager('fields')}
                   className="text-[11px] text-[var(--text-muted)] hover:text-[var(--gold-primary)] transition-colors"
                 >
-                  Налаштувати поля
+                  {isEn ? 'Configure fields' : 'Налаштувати поля'}
                 </button>
               )}
             </div>
@@ -1115,7 +1226,9 @@ export function WorldEntityEditor({
               <span className="inline-flex items-center gap-2 font-medium">
                 <Archive className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
                 <span>
-                  Архівні / перенесені поля ({archivedFieldEntries.length})
+                  {isEn
+                    ? `Archived / Out-of-Scope Fields (${archivedFieldEntries.length})`
+                    : `Архівні / перенесені поля (${archivedFieldEntries.length})`}
                 </span>
               </span>
               <ChevronDown
@@ -1139,12 +1252,16 @@ export function WorldEntityEditor({
                         </span>
                         <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] text-[var(--text-muted)]">
                           {item.reason === 'archived'
-                            ? 'Архівне поле'
-                            : 'Інша категорія / підтип'}
+                            ? isEn
+                              ? 'Archived field'
+                              : 'Архівне поле'
+                            : isEn
+                              ? 'Other category / subtype'
+                              : 'Інша категорія / підтип'}
                         </span>
                       </div>
                       <p className="text-[var(--text-secondary)] mt-1 break-words whitespace-pre-wrap">
-                        {formatFieldValueForDisplay(item.entry.value)}
+                        {formatFieldValueForDisplay(item.entry.value, lang)}
                       </p>
                     </div>
                     <button
@@ -1152,7 +1269,7 @@ export function WorldEntityEditor({
                       onClick={() => handleClearArchivedField(item.code)}
                       className="px-2 py-1 rounded text-[11px] text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors shrink-0"
                     >
-                      Очистити
+                      {isEn ? 'Clear' : 'Очистити'}
                     </button>
                   </div>
                 ))}
@@ -1166,7 +1283,7 @@ export function WorldEntityEditor({
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                Перспектива знань
+                {isEn ? 'Knowledge Perspective' : 'Перспектива знань'}
               </span>
               <ProvenanceBadge
                 status={getEntityFieldProvenance(entity, 'knowledgePerspectives')}
@@ -1176,7 +1293,7 @@ export function WorldEntityEditor({
               />
             </div>
             <span className="text-[11px] text-[var(--text-muted)]">
-              Лише інформаційна мітка
+              {isEn ? 'Informational tag only' : 'Лише інформаційна мітка'}
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1194,7 +1311,7 @@ export function WorldEntityEditor({
                       : 'bg-[var(--bg-inset)] border-[var(--gold-border-soft)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--gold-border)]'
                   }`}
                 >
-                  {KNOWLEDGE_PERSPECTIVE_LABELS[persp]}
+                  {getKnowledgePerspectiveLabel(persp, lang)}
                 </button>
               );
             })}
@@ -1209,7 +1326,7 @@ export function WorldEntityEditor({
                 htmlFor="entity-aliases-input"
                 className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
               >
-                Альтернативні назви
+                {isEn ? 'Aliases / Alternative Names' : 'Альтернативні назви'}
               </label>
               <ProvenanceBadge
                 status={getEntityFieldProvenance(entity, 'aliases')}
@@ -1222,7 +1339,11 @@ export function WorldEntityEditor({
               value={aliasesDraft}
               onChange={(e) => handleAliasesChange(e.target.value)}
               onBlur={handleAliasesBlur}
-              placeholder="Через кому: Скверна, Багряниця…"
+              placeholder={
+                isEn
+                  ? 'Comma-separated: Blight, Crimson Cloak…'
+                  : 'Через кому: Скверна, Багряниця…'
+              }
               className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
             />
           </div>
@@ -1233,7 +1354,7 @@ export function WorldEntityEditor({
                 htmlFor="entity-tags-input"
                 className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
               >
-                Теги
+                {isEn ? 'Tags' : 'Теги'}
               </label>
               <ProvenanceBadge
                 status={getEntityFieldProvenance(entity, 'tags')}
@@ -1246,7 +1367,11 @@ export function WorldEntityEditor({
               value={tagsDraft}
               onChange={(e) => handleTagsChange(e.target.value)}
               onBlur={handleTagsBlur}
-              placeholder="Через кому: північ, прокляття…"
+              placeholder={
+                isEn
+                  ? 'Comma-separated: north, curse…'
+                  : 'Через кому: північ, прокляття…'
+              }
               className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
             />
           </div>
@@ -1259,7 +1384,7 @@ export function WorldEntityEditor({
               htmlFor="entity-description-textarea"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
             >
-              Детальний опис
+              {isEn ? 'Detailed Description' : 'Детальний опис'}
             </label>
             <ProvenanceBadge
               status={getEntityFieldProvenance(entity, 'description')}
@@ -1274,7 +1399,11 @@ export function WorldEntityEditor({
               onUpdate(entity.id, { description: e.target.value })
             }
             onBlur={onFlush}
-            placeholder="Історія, деталі, риси характеру, географія, закони магії або примітки для сюжету…"
+            placeholder={
+              isEn
+                ? 'Backstory, traits, geography, rules of magic, or plot notes…'
+                : 'Історія, деталі, риси характеру, географія, закони магії або примітки для сюжету…'
+            }
             className="w-full px-3.5 py-3 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none font-editorial text-[16px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 resize-y min-h-[210px]"
           />
         </div>
@@ -1285,7 +1414,9 @@ export function WorldEntityEditor({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
                 <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                <span>Джерело в рукописі</span>
+                <span>
+                  {isEn ? 'Manuscript Source' : 'Джерело в рукописі'}
+                </span>
               </div>
               {selectedSourceChapter && onOpenChapter && (
                 <button
@@ -1296,7 +1427,9 @@ export function WorldEntityEditor({
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-[11px] font-medium text-[var(--gold-primary)] transition-colors whitespace-nowrap"
                 >
-                  <span>Перейти до розділу →</span>
+                  <span>
+                    {isEn ? 'Go to chapter →' : 'Перейти до розділу →'}
+                  </span>
                 </button>
               )}
             </div>
@@ -1307,7 +1440,7 @@ export function WorldEntityEditor({
                   htmlFor="entity-source-chapter-select"
                   className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                 >
-                  Розділ-джерело
+                  {isEn ? 'Source Chapter' : 'Розділ-джерело'}
                 </label>
                 <ProvenanceBadge
                   status={getEntityFieldProvenance(entity, 'sourceChapterId')}
@@ -1318,7 +1451,9 @@ export function WorldEntityEditor({
                 id="entity-source-chapter-select"
                 value={selectedSourceChapter ? selectedSourceChapter.id : ''}
                 options={chapterSourceOptions}
-                ariaLabel="Розділ-джерело сутності"
+                ariaLabel={
+                  isEn ? 'Entity source chapter' : 'Розділ-джерело сутності'
+                }
                 onChange={(val) =>
                   onUpdate(entity.id, { sourceChapterId: val || null }, true)
                 }
@@ -1331,7 +1466,7 @@ export function WorldEntityEditor({
                   htmlFor="entity-source-quote-input"
                   className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                 >
-                  Цитата / фрагмент
+                  {isEn ? 'Quote / Excerpt' : 'Цитата / фрагмент'}
                 </label>
                 <ProvenanceBadge
                   status={getEntityFieldProvenance(entity, 'sourceQuote')}
@@ -1346,7 +1481,11 @@ export function WorldEntityEditor({
                   onUpdate(entity.id, { sourceQuote: e.target.value })
                 }
                 onBlur={onFlush}
-                placeholder="Точна цитата або згадка з тексту розділу…"
+                placeholder={
+                  isEn
+                    ? 'Exact quote or mention from the chapter text…'
+                    : 'Точна цитата або згадка з тексту розділу…'
+                }
                 className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none font-editorial italic text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 leading-relaxed resize-y"
               />
             </div>
@@ -1357,7 +1496,7 @@ export function WorldEntityEditor({
                   htmlFor="entity-source-note-input"
                   className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
                 >
-                  Коментар джерела
+                  {isEn ? 'Source Note' : 'Коментар джерела'}
                 </label>
                 <ProvenanceBadge
                   status={getEntityFieldProvenance(entity, 'sourceNote')}
@@ -1372,7 +1511,11 @@ export function WorldEntityEditor({
                   onUpdate(entity.id, { sourceNote: e.target.value })
                 }
                 onBlur={onFlush}
-                placeholder="Коротке пояснення, чому фрагмент підтверджує факт…"
+                placeholder={
+                  isEn
+                    ? 'Brief explanation of why this excerpt supports the fact…'
+                    : 'Коротке пояснення, чому фрагмент підтверджує факт…'
+                }
                 className="h-10 box-border w-full px-3 rounded-lg bg-[var(--bg-surface)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60"
               />
             </div>
@@ -1384,7 +1527,11 @@ export function WorldEntityEditor({
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--gold-primary)]">
               <InterlockingRingsIcon className="w-3.5 h-3.5" />
-              <span>Зв&apos;язки сутності ({entityRelations.length})</span>
+              <span>
+                {isEn
+                  ? `Entity Relationships (${entityRelations.length})`
+                  : `Зв'язки сутності (${entityRelations.length})`}
+              </span>
             </div>
             <button
               type="button"
@@ -1395,21 +1542,29 @@ export function WorldEntityEditor({
               }}
               title={
                 canAddRelation
-                  ? "Додати зв'язок для цієї сутності"
-                  : 'Створіть ще хоча б одну сутність, щоб додати зв’язок'
+                  ? isEn
+                    ? 'Add relationship for this entity'
+                    : "Додати зв'язок для цієї сутності"
+                  : isEn
+                    ? 'Create at least one more entity to add a relationship'
+                    : 'Створіть ще хоча б одну сутність, щоб додати зв’язок'
               }
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-primary)] text-xs text-[var(--gold-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Додати зв&apos;язок</span>
+              <span>{isEn ? 'Add Relationship' : "Додати зв'язок"}</span>
             </button>
           </div>
 
           {entityRelations.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
               {canAddRelation
-                ? 'Ця сутність ще не має зв’язків з іншими елементами світу.'
-                : 'Створіть ще одну сутність у «Світі», щоб поєднати їх зв’язком.'}
+                ? isEn
+                  ? 'This entity has no relationships with other world elements yet.'
+                  : 'Ця сутність ще не має зв’язків з іншими елементами світу.'
+                : isEn
+                  ? 'Create another entity in World to link them with a relationship.'
+                  : 'Створіть ще одну сутність у «Світі», щоб поєднати їх зв’язком.'}
             </p>
           ) : (
             <ul className="space-y-2">
@@ -1424,11 +1579,13 @@ export function WorldEntityEditor({
                 const relLabel = getRelationDisplayLabel(
                   rel,
                   schema,
-                  entity.id
+                  entity.id,
+                  lang
                 );
                 const otherCat = getCategoryLabel(
                   otherEntity.categoryCode,
-                  schema
+                  schema,
+                  lang
                 );
                 const sourceChapter = rel.sourceChapterId
                   ? chaptersById.get(rel.sourceChapterId) ?? null
@@ -1495,8 +1652,12 @@ export function WorldEntityEditor({
                             setEditingRelation(rel);
                             setRelationModalOpen(true);
                           }}
-                          title="Редагувати зв'язок"
-                          aria-label="Редагувати зв'язок"
+                          title={
+                            isEn ? 'Edit relationship' : "Редагувати зв'язок"
+                          }
+                          aria-label={
+                            isEn ? 'Edit relationship' : "Редагувати зв'язок"
+                          }
                           className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -1504,8 +1665,12 @@ export function WorldEntityEditor({
                         <button
                           type="button"
                           onClick={() => setDeleteRelationTarget(rel)}
-                          title="Видалити зв'язок"
-                          aria-label="Видалити зв'язок"
+                          title={
+                            isEn ? 'Delete relationship' : "Видалити зв'язок"
+                          }
+                          aria-label={
+                            isEn ? 'Delete relationship' : "Видалити зв'язок"
+                          }
                           className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1521,17 +1686,23 @@ export function WorldEntityEditor({
 
         {/* Metadata Footer */}
         <div className="pt-3 border-t border-[var(--gold-divider)]/60 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)] tabular-nums">
-          <span>Створено: {formatDateShortUk(entity.createdAt)}</span>
-          <span>Змінено: {formatRelativeDateTimeUk(entity.updatedAt)}</span>
+          <span>
+            {isEn ? 'Created:' : 'Створено:'}{' '}
+            {formatDateShortUk(entity.createdAt, lang)}
+          </span>
+          <span>
+            {isEn ? 'Updated:' : 'Змінено:'}{' '}
+            {formatRelativeDateTimeUk(entity.updatedAt, lang)}
+          </span>
         </div>
       </div>
 
       {/* Delete Entity Confirmation Modal */}
       <ConfirmModal
         open={deleteConfirmOpen}
-        title="Видалити сутність світу?"
+        title={isEn ? 'Delete world entity?' : 'Видалити сутність світу?'}
         description={deleteWarningText}
-        confirmLabel="Видалити сутність"
+        confirmLabel={isEn ? 'Delete Entity' : 'Видалити сутність'}
         danger
         onCancel={() => setDeleteConfirmOpen(false)}
         onConfirm={() => {
@@ -1566,17 +1737,25 @@ export function WorldEntityEditor({
       {/* Delete Relation Confirmation Modal */}
       <ConfirmModal
         open={Boolean(deleteRelationTarget)}
-        title="Видалити зв'язок?"
+        title={isEn ? 'Delete relationship?' : "Видалити зв'язок?"}
         description={
           deleteRelationTarget
-            ? `Ви впевнені, що хочете видалити зв'язок «${getRelationDisplayLabel(
-                deleteRelationTarget,
-                schema,
-                entity.id
-              )}»? Цю дію неможливо скасувати.`
+            ? isEn
+              ? `Are you sure you want to delete the relationship "${getRelationDisplayLabel(
+                  deleteRelationTarget,
+                  schema,
+                  entity.id,
+                  lang
+                )}"? This action cannot be undone.`
+              : `Ви впевнені, що хочете видалити зв'язок «${getRelationDisplayLabel(
+                  deleteRelationTarget,
+                  schema,
+                  entity.id,
+                  lang
+                )}»? Цю дію неможливо скасувати.`
             : ''
         }
-        confirmLabel="Видалити зв'язок"
+        confirmLabel={isEn ? 'Delete Relationship' : "Видалити зв'язок"}
         danger
         onCancel={() => setDeleteRelationTarget(null)}
         onConfirm={() => {
@@ -1590,7 +1769,9 @@ export function WorldEntityEditor({
       {/* Entity-Scoped Field Changelog Modal (Stage 4) */}
       <ChangelogModal
         open={changelogModalOpen}
-        title={`Історія змін: ${entity.name}`}
+        title={
+          isEn ? `Changelog: ${entity.name}` : `Історія змін: ${entity.name}`
+        }
         entries={changelog}
         schema={schema}
         entities={allEntities}
@@ -1602,6 +1783,7 @@ export function WorldEntityEditor({
         }}
         onRollback={onRollbackChangelog}
         onClose={() => setChangelogModalOpen(false)}
+        showTechnicalDetails={showTechnicalDetails}
       />
     </aside>
   );

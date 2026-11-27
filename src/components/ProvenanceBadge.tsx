@@ -1,6 +1,10 @@
 import React from 'react';
 import type { ProvenanceStatus } from '../types/models';
-import { PROVENANCE_STYLES } from '../utils/provenanceUtils';
+import {
+  useI18n,
+  getLocalizedProvenanceLabel,
+  getLocalizedProvenanceTooltip,
+} from '../i18n/I18nContext';
 
 interface ProvenanceBadgeProps {
   status?: ProvenanceStatus;
@@ -36,15 +40,21 @@ export function ProvenanceBadge({
   onToggle,
   className = '',
 }: ProvenanceBadgeProps) {
-  const style = PROVENANCE_STYLES[status] ?? PROVENANCE_STYLES.USER;
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
+  const label = getLocalizedProvenanceLabel(status, lang);
   const dotClass = DOT_BG_CLASS[status] ?? DOT_BG_CLASS.USER;
   const textClass = TEXT_COLOR_CLASS[status] ?? TEXT_COLOR_CLASS.USER;
 
-  const baseTooltip = `Походження: ${style.label}`;
+  const baseTooltip = `${isEn ? 'Provenance' : 'Походження'}: ${label} (${getLocalizedProvenanceTooltip(status, lang)})`;
   const toggleHint =
     status === 'UNVERIFIED'
-      ? ' · Натисніть, щоб підтвердити як «Автор»'
-      : ' · Натисніть, щоб позначити «Не перевірено»';
+      ? isEn
+        ? ' · Click to verify as "Author"'
+        : ' · Натисніть, щоб підтвердити як «Автор»'
+      : isEn
+        ? ' · Click to mark as "Unverified"'
+        : ' · Натисніть, щоб позначити «Не перевірено»';
   const titleText = onToggle ? `${baseTooltip}${toggleHint}` : baseTooltip;
 
   // Always show text alongside non-USER status so state is never conveyed by color alone.
@@ -67,13 +77,13 @@ export function ProvenanceBadge({
           <span
             className={`text-[10px] font-medium normal-case tracking-normal leading-none whitespace-nowrap ${textClass}`}
           >
-            {style.label}
+            {label}
           </span>
         ) : (
           <span
             className={`text-[10px] font-normal normal-case tracking-normal leading-none whitespace-nowrap opacity-0 group-hover/prov:opacity-100 group-focus-visible/prov:opacity-100 transition-opacity ${textClass}`}
           >
-            {style.label}
+            {label}
           </span>
         )}
       </button>
@@ -94,7 +104,7 @@ export function ProvenanceBadge({
         <span
           className={`text-[11px] font-normal normal-case tracking-normal leading-none whitespace-nowrap ${textClass}`}
         >
-          {style.label}
+          {label}
         </span>
       )}
     </span>

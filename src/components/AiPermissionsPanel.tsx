@@ -7,6 +7,10 @@ import {
 } from '../types/models';
 import { formatDateShortUk, formatTimeShortUk } from '../utils/textMetrics';
 import { OrnateCard } from './OrnateCard';
+import {
+  getLocalizedCategoryDefLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 
 interface AiPermissionsPanelProps {
   permissions?: AiProjectPermissions;
@@ -75,6 +79,8 @@ export function AiPermissionsPanel({
   worldSchema,
   onUpdatePermissions,
 }: AiPermissionsPanelProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const current = normalizeAiPermissions(permissions);
   const activeCategories = worldSchema.categories
     .filter((c) => !c.archived)
@@ -105,7 +111,12 @@ export function AiPermissionsPanel({
       source: 'USER',
       updatedAt: new Date().toISOString(),
     };
-    void onUpdatePermissions(updated, 'Оновлено налаштування дозволів ШІ');
+    void onUpdatePermissions(
+      updated,
+      isEn
+        ? 'Updated AI permission settings'
+        : 'Оновлено налаштування дозволів ШІ'
+    );
   };
 
   const handleToggleCategory = (code: string) => {
@@ -119,7 +130,12 @@ export function AiPermissionsPanel({
       source: 'USER',
       updatedAt: new Date().toISOString(),
     };
-    void onUpdatePermissions(updated, 'Оновлено дозволені категорії ШІ');
+    void onUpdatePermissions(
+      updated,
+      isEn
+        ? 'Updated allowed AI categories'
+        : 'Оновлено дозволені категорії ШІ'
+    );
   };
 
   const handleClearCategoryRestriction = () => {
@@ -132,7 +148,9 @@ export function AiPermissionsPanel({
     };
     void onUpdatePermissions(
       updated,
-      'Знято обмеження категорій для дозволів ШІ'
+      isEn
+        ? 'Cleared category restrictions for AI permissions'
+        : 'Знято обмеження категорій для дозволів ШІ'
     );
   };
 
@@ -148,7 +166,9 @@ export function AiPermissionsPanel({
     };
     void onUpdatePermissions(
       updated,
-      'Скинуто дозволи ШІ до безпечних значень за замовчуванням'
+      isEn
+        ? 'Reset AI permissions to safe defaults'
+        : 'Скинуто дозволи ШІ до безпечних значень за замовчуванням'
     );
   };
 
@@ -167,7 +187,9 @@ export function AiPermissionsPanel({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Політика дозволів ШІ для проєкту
+                  {isEn
+                    ? 'Project AI Permission Policy'
+                    : 'Політика дозволів ШІ для проєкту'}
                 </h2>
                 <span
                   className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium border ${
@@ -177,15 +199,19 @@ export function AiPermissionsPanel({
                   }`}
                 >
                   {current.source === 'USER'
-                    ? 'Налаштовано автором'
+                    ? isEn
+                      ? 'Configured by author'
+                      : 'Налаштовано автором'
+                    : isEn
+                    ? 'Default'
                     : 'За замовчуванням'}
                 </span>
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-1.5">
-                Останнє оновлення:{' '}
+                {isEn ? 'Last updated:' : 'Останнє оновлення:'}{' '}
                 <span className="tabular-nums text-[var(--text-secondary)]">
-                  {formatDateShortUk(current.updatedAt)},{' '}
-                  {formatTimeShortUk(current.updatedAt)}
+                  {formatDateShortUk(current.updatedAt, lang)},{' '}
+                  {formatTimeShortUk(current.updatedAt, lang)}
                 </span>
               </p>
             </div>
@@ -198,7 +224,7 @@ export function AiPermissionsPanel({
             className="inline-flex items-center gap-2 h-9 px-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:pointer-events-none transition-colors shrink-0 whitespace-nowrap"
           >
             <RotateCcw className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-            <span>Скинути до безпечних</span>
+            <span>{isEn ? 'Reset to safe defaults' : 'Скинути до безпечних'}</span>
           </button>
         </div>
 
@@ -206,12 +232,31 @@ export function AiPermissionsPanel({
         <div className="mt-5 p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] flex items-start gap-3">
           <ShieldAlert className="w-4 h-4 text-[var(--gold-primary)] shrink-0 mt-0.5" />
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            Усі дозволи типово вимкнено для максимального захисту рукопису та енциклопедії.
-            Політика передається у кожному пакеті{' '}
-            <code className="font-code text-[var(--gold-primary)]">v2.0</code>, а зовнішній
-            AI JSON-файл <strong>ніколи не може</strong> самостійно розширювати чи
-            перевизначати ці права або мовчки змінювати поля з походженням{' '}
-            <code className="font-code text-[var(--gold-primary)]">USER</code>.
+            {isEn ? (
+              <>
+                All permissions are off by default for maximum manuscript and
+                encyclopedia protection. The policy is included in every{' '}
+                <code className="font-code text-[var(--gold-primary)]">
+                  v2.0
+                </code>{' '}
+                package, and an external AI JSON file{' '}
+                <strong>can never</strong> expand or override these rights on
+                its own or silently alter fields with{' '}
+                <code className="font-code text-[var(--gold-primary)]">
+                  USER
+                </code>{' '}
+                provenance.
+              </>
+            ) : (
+              <>
+                Усі дозволи типово вимкнено для максимального захисту рукопису та енциклопедії.
+                Політика передається у кожному пакеті{' '}
+                <code className="font-code text-[var(--gold-primary)]">v2.0</code>, а зовнішній
+                AI JSON-файл <strong>ніколи не може</strong> самостійно розширювати чи
+                перевизначати ці права або мовчки змінювати поля з походженням{' '}
+                <code className="font-code text-[var(--gold-primary)]">USER</code>.
+              </>
+            )}
           </p>
         </div>
 
@@ -220,29 +265,61 @@ export function AiPermissionsPanel({
           <PermissionToggleRow
             id="perm-create-entities"
             checked={current.allowCreateEntities}
-            title="Дозволити ШІ створювати нові сутності"
-            description="Дозволяє пропонувати нові картки світу (персонажів, локації, предмети тощо) на розгляд автора."
+            title={
+              isEn
+                ? 'Allow AI to create new entities'
+                : 'Дозволити ШІ створювати нові сутності'
+            }
+            description={
+              isEn
+                ? 'Allows proposing new world cards (characters, locations, artifacts, etc.) for author review.'
+                : 'Дозволяє пропонувати нові картки світу (персонажів, локації, предмети тощо) на розгляд автора.'
+            }
             onChange={(val) => handleToggleField('allowCreateEntities', val)}
           />
           <PermissionToggleRow
             id="perm-update-entities"
             checked={current.allowUpdateEntities}
-            title="Дозволити ШІ оновлювати поля сутностей (окрім полів автора USER)"
-            description="Дозволяє пропонувати доповнення для порожніх або неавторських полів наявних сутностей. Поля з позначкою «Автор» залишаються захищеними."
+            title={
+              isEn
+                ? 'Allow AI to update entity fields (excluding author USER fields)'
+                : 'Дозволити ШІ оновлювати поля сутностей (окрім полів автора USER)'
+            }
+            description={
+              isEn
+                ? 'Allows proposing additions for empty or non-author fields of existing entities. Fields marked as "Author" remain protected.'
+                : 'Дозволяє пропонувати доповнення для порожніх або неавторських полів наявних сутностей. Поля з позначкою «Автор» залишаються захищеними.'
+            }
             onChange={(val) => handleToggleField('allowUpdateEntities', val)}
           />
           <PermissionToggleRow
             id="perm-create-relations"
             checked={current.allowCreateRelations}
-            title="Дозволити ШІ створювати зв’язки"
-            description="Дозволяє пропонувати нові зв’язки між сутностями світу з прив’язкою до цитат із розділів."
+            title={
+              isEn
+                ? 'Allow AI to create relationships'
+                : 'Дозволити ШІ створювати зв’язки'
+            }
+            description={
+              isEn
+                ? 'Allows proposing new relationships between world entities linked to chapter quotes.'
+                : 'Дозволяє пропонувати нові зв’язки між сутностями світу з прив’язкою до цитат із розділів.'
+            }
             onChange={(val) => handleToggleField('allowCreateRelations', val)}
           />
           <PermissionToggleRow
             id="perm-update-relations"
             checked={current.allowUpdateRelations}
-            title="Дозволити ШІ оновлювати зв’язки"
-            description="Дозволяє пропонувати уточнення описів, джерел або етапів історії для наявних зв’язків."
+            title={
+              isEn
+                ? 'Allow AI to update relationships'
+                : 'Дозволити ШІ оновлювати зв’язки'
+            }
+            description={
+              isEn
+                ? 'Allows proposing refinements to descriptions, sources, or history stages for existing relationships.'
+                : 'Дозволяє пропонувати уточнення описів, джерел або етапів історії для наявних зв’язків.'
+            }
             onChange={(val) => handleToggleField('allowUpdateRelations', val)}
           />
         </div>
@@ -253,11 +330,17 @@ export function AiPermissionsPanel({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
             <h3 className="font-display text-xl font-semibold text-[var(--text-primary)]">
-              Обмеження за категоріями сутностей
+              {isEn
+                ? 'Entity Category Restrictions'
+                : 'Обмеження за категоріями сутностей'}
             </h3>
             <p className="text-xs text-[var(--text-muted)] mt-1">
               {current.allowedEntityCategories.length === 0
-                ? 'Обмежень не задано: дозволені операції поширюються на всі активні категорії.'
+                ? isEn
+                  ? 'No restrictions set: allowed operations apply to all active categories.'
+                  : 'Обмежень не задано: дозволені операції поширюються на всі активні категорії.'
+                : isEn
+                ? `Restricted to ${current.allowedEntityCategories.length} categories — other categories will be blocked for AI proposals.`
                 : `Обмежено ${current.allowedEntityCategories.length} категоріями — інші категорії будуть заблоковані для пропозицій ШІ.`}
             </p>
           </div>
@@ -267,7 +350,7 @@ export function AiPermissionsPanel({
               onClick={handleClearCategoryRestriction}
               className="h-8 px-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap self-start sm:self-auto"
             >
-              Усі категорії (без обмежень)
+              {isEn ? 'All categories (unrestricted)' : 'Усі категорії (без обмежень)'}
             </button>
           )}
         </div>
@@ -295,7 +378,7 @@ export function AiPermissionsPanel({
                       : 'bg-[var(--text-muted)]/40'
                   }`}
                 />
-                <span>{cat.label}</span>
+                <span>{getLocalizedCategoryDefLabel(cat, lang)}</span>
               </button>
             );
           })}

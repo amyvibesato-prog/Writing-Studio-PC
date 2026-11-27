@@ -16,7 +16,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  KNOWLEDGE_PERSPECTIVE_LABELS,
   type ActiveScreen,
   type ChapterMeta,
   type EditorTheme,
@@ -47,6 +46,11 @@ import {
   getRelationTypeDef,
 } from '../utils/worldUtils';
 import { pluralizeUk } from '../utils/textMetrics';
+import {
+  getKnowledgePerspectiveLabel,
+  getLocalizedRelationTypeDefLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 
 type RelationsViewMode = 'list' | 'map';
 
@@ -88,6 +92,8 @@ export function RelationsView({
   initialSearchQuery,
   onConsumeInitialSearchQuery,
 }: RelationsViewProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [viewMode, setViewMode] = useState<RelationsViewMode>('list');
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery ?? '');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
@@ -129,26 +135,34 @@ export function RelationsView({
   const typeFilterOptions = useMemo<CustomSelectOption[]>(() => {
     const types = getOrderedRelationTypes(worldSchema, true);
     return [
-      { value: 'ALL', label: "Усі типи зв'язків" },
-      ...types.map((rt) => ({
-        value: rt.code,
-        label: rt.archived ? `${rt.label} (архів)` : rt.label,
-      })),
+      {
+        value: 'ALL',
+        label: isEn ? 'All relationship types' : "Усі типи зв'язків",
+      },
+      ...types.map((rt) => {
+        const localizedLabel = getLocalizedRelationTypeDefLabel(rt, lang);
+        return {
+          value: rt.code,
+          label: rt.archived
+            ? `${localizedLabel} (${isEn ? 'archived' : 'архів'})`
+            : localizedLabel,
+        };
+      }),
     ];
-  }, [worldSchema]);
+  }, [worldSchema, isEn, lang]);
 
   const entityFilterOptions = useMemo<CustomSelectOption[]>(() => {
     const sorted = [...worldEntities].sort((a, b) =>
-      a.name.localeCompare(b.name, 'uk')
+      a.name.localeCompare(b.name, isEn ? 'en' : 'uk')
     );
     return [
-      { value: 'ALL', label: 'Усі сутності' },
+      { value: 'ALL', label: isEn ? 'All entities' : 'Усі сутності' },
       ...sorted.map((e) => ({
         value: e.id,
-        label: `${e.name} (${getCategoryLabel(e.categoryCode, worldSchema)})`,
+        label: `${e.name} (${getCategoryLabel(e.categoryCode, worldSchema, lang)})`,
       })),
     ];
-  }, [worldEntities, worldSchema]);
+  }, [worldEntities, worldSchema, isEn, lang]);
 
   const filteredRelations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -170,6 +184,7 @@ export function RelationsView({
         const haystack = [
           src?.name ?? '',
           tgt?.name ?? '',
+          typeDef ? getLocalizedRelationTypeDefLabel(typeDef, lang) : '',
           typeDef?.label ?? '',
           typeDef?.reverseLabel ?? '',
           rel.labelOverride ?? '',
@@ -189,6 +204,7 @@ export function RelationsView({
     searchQuery,
     entitiesById,
     worldSchema,
+    lang,
   ]);
 
   const hasActiveFilters =
@@ -240,19 +256,25 @@ export function RelationsView({
           </span>
           <div className="min-w-0">
             <h1 className="font-display text-2xl sm:text-[26px] font-semibold text-[var(--text-primary)] leading-tight truncate">
-              Зв&apos;язки світу
+              {isEn ? 'World Relationships' : "Зв'язки світу"}
             </h1>
             <p className="text-xs text-[var(--text-muted)] tabular-nums">
               {filteredRelations.length}{' '}
-              {pluralizeUk(
-                filteredRelations.length,
-                "зв'язок",
-                "зв'язки",
-                "зв'язків"
-              )}
+              {isEn
+                ? filteredRelations.length === 1
+                  ? 'relationship'
+                  : 'relationships'
+                : pluralizeUk(
+                    filteredRelations.length,
+                    "зв'язок",
+                    "зв'язки",
+                    "зв'язків"
+                  )}
               {hasActiveFilters &&
               filteredRelations.length !== worldRelations.length
-                ? ` із ${worldRelations.length}`
+                ? isEn
+                  ? ` of ${worldRelations.length}`
+                  : ` із ${worldRelations.length}`
                 : ''}
             </p>
           </div>
@@ -265,7 +287,7 @@ export function RelationsView({
             className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-[var(--gold-border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors whitespace-nowrap"
           >
             <SlidersHorizontal className="w-4 h-4 text-[var(--gold-primary)]" />
-            <span>Типи зв&apos;язків</span>
+            <span>{isEn ? 'Relationship Types' : "Типи зв'язків"}</span>
           </button>
 
           <button
@@ -274,13 +296,17 @@ export function RelationsView({
             onClick={() => openCreateModal(entityFilter !== 'ALL' ? entityFilter : null)}
             title={
               canCreateRelation
-                ? "Створити новий зв'язок"
+                ? isEn
+                  ? 'Create a new relationship'
+                  : "Створити новий зв'язок"
+                : isEn
+                ? 'At least 2 entities in the World section are required to create a relationship'
                 : 'Для створення зв’язку потрібно щонайменше 2 сутності в розділі «Світ»'
             }
             className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 disabled:opacity-45 disabled:cursor-not-allowed transition-all whitespace-nowrap shadow-sm"
           >
             <Plus className="w-4 h-4" />
-            <span>Новий зв&apos;язок</span>
+            <span>{isEn ? 'New Relationship' : "Новий зв'язок"}</span>
           </button>
 
           <button
@@ -288,10 +314,14 @@ export function RelationsView({
             onClick={onToggleTheme}
             title={
               theme === 'dark'
-                ? 'Перемкнути на світлу тему'
+                ? isEn
+                  ? 'Switch to light theme'
+                  : 'Перемкнути на світлу тему'
+                : isEn
+                ? 'Switch to dark theme'
                 : 'Перемкнути на темну тему'
             }
-            aria-label="Перемкнути тему"
+            aria-label={isEn ? 'Toggle theme' : 'Перемкнути тему'}
             className="p-2 rounded-md text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             {theme === 'dark' ? (
@@ -304,8 +334,8 @@ export function RelationsView({
           <button
             type="button"
             onClick={() => onNavigate('settings')}
-            title="Налаштування"
-            aria-label="Відкрити налаштування"
+            title={isEn ? 'Settings' : 'Налаштування'}
+            aria-label={isEn ? 'Open settings' : 'Відкрити налаштування'}
             className="p-2 rounded-md text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <GearIcon className="w-4 h-4" />
@@ -323,15 +353,19 @@ export function RelationsView({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Пошук за сутністю, типом, описом або цитатою…"
-              aria-label="Пошук зв'язків світу"
+              placeholder={
+                isEn
+                  ? 'Search by entity, type, description, or quote…'
+                  : 'Пошук за сутністю, типом, описом або цитатою…'
+              }
+              aria-label={isEn ? 'Search world relationships' : "Пошук зв'язків світу"}
               className="h-10 box-border w-full pl-9 pr-9 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] hover:border-[var(--gold-border)] focus:border-[var(--gold-primary)] focus:ring-1 focus:ring-[var(--gold-primary)]/45 focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                aria-label="Очистити пошук"
+                aria-label={isEn ? 'Clear search' : 'Очистити пошук'}
                 className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] absolute right-1.5 top-1/2 -translate-y-1/2"
               >
                 <X className="w-3.5 h-3.5" />
@@ -344,7 +378,7 @@ export function RelationsView({
             value={typeFilter}
             options={typeFilterOptions}
             onChange={setTypeFilter}
-            ariaLabel="Фільтр за типом зв'язку"
+            ariaLabel={isEn ? 'Filter by relationship type' : "Фільтр за типом зв'язку"}
             className="w-[205px] shrink-0"
           />
 
@@ -353,14 +387,14 @@ export function RelationsView({
             value={entityFilter}
             options={entityFilterOptions}
             onChange={setEntityFilter}
-            ariaLabel="Фільтр за сутністю"
+            ariaLabel={isEn ? 'Filter by entity' : 'Фільтр за сутністю'}
             className="w-[215px] shrink-0"
           />
 
           {/* View mode segmented toggle — exact h-10 rounded-lg */}
           <div
             role="group"
-            aria-label="Режим відображення зв'язків"
+            aria-label={isEn ? 'Relationships display mode' : "Режим відображення зв'язків"}
             className="h-10 box-border inline-flex items-center rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] p-1 shrink-0"
           >
             <button
@@ -374,7 +408,7 @@ export function RelationsView({
               }`}
             >
               <List className="w-3.5 h-3.5" />
-              <span>Список</span>
+              <span>{isEn ? 'List' : 'Список'}</span>
             </button>
             <button
               type="button"
@@ -387,7 +421,7 @@ export function RelationsView({
               }`}
             >
               <Network className="w-3.5 h-3.5" />
-              <span>Інтерактивна карта</span>
+              <span>{isEn ? 'Interactive Map' : 'Інтерактивна карта'}</span>
             </button>
           </div>
         </div>
@@ -409,18 +443,22 @@ export function RelationsView({
                 <InterlockingRingsIcon className="w-7 h-7 text-[var(--gold-primary)]" />
               </div>
               <h2 className="font-display text-3xl font-semibold text-[var(--text-primary)]">
-                Потрібно щонайменше 2 сутності
+                {isEn
+                  ? 'At least 2 entities required'
+                  : 'Потрібно щонайменше 2 сутності'}
               </h2>
               <OrnamentalDivider className="w-40 mx-auto my-4" />
               <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-md mx-auto mb-6">
-                Зв&apos;язки поєднують персонажів, локації, організації, предмети та події вашого світу. Спочатку створіть принаймні дві сутності в енциклопедії «Світ».
+                {isEn
+                  ? 'Relationships connect characters, locations, organizations, artifacts, and events in your world. First create at least two entities in the World encyclopedia.'
+                  : "Зв'язки поєднують персонажів, локації, організації, предмети та події вашого світу. Спочатку створіть принаймні дві сутності в енциклопедії «Світ»."}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('world')}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all shadow-sm"
               >
-                <span>Перейти до Світу</span>
+                <span>{isEn ? 'Go to World' : 'Перейти до Світу'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </OrnateCard>
@@ -433,11 +471,15 @@ export function RelationsView({
                 <InterlockingRingsIcon className="w-7 h-7 text-[var(--gold-primary)]" />
               </div>
               <h2 className="font-display text-3xl font-semibold text-[var(--text-primary)]">
-                Зв&apos;язків ще не створено
+                {isEn
+                  ? 'No relationships created yet'
+                  : "Зв'язків ще не створено"}
               </h2>
               <OrnamentalDivider className="w-40 mx-auto my-4" />
               <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-md mx-auto mb-6">
-                Зафіксуйте союзи, ворожнечу, родинні зв&apos;язки, участь у подіях чи володіння артефактами. Кожен зв&apos;язок може мати власну історію змін і посилання на розділ рукопису.
+                {isEn
+                  ? 'Record alliances, rivalries, family ties, event participation, or artifact ownership. Each relationship can have its own change history and manuscript chapter link.'
+                  : "Зафіксуйте союзи, ворожнечу, родинні зв'язки, участь у подіях чи володіння артефактами. Кожен зв'язок може мати власну історію змін і посилання на розділ рукопису."}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
@@ -446,7 +488,7 @@ export function RelationsView({
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors"
                 >
                   <SlidersHorizontal className="w-4 h-4 text-[var(--gold-primary)]" />
-                  <span>Типи зв&apos;язків</span>
+                  <span>{isEn ? 'Relationship Types' : "Типи зв'язків"}</span>
                 </button>
                 <button
                   type="button"
@@ -454,7 +496,11 @@ export function RelationsView({
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all shadow-sm"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Створити перший зв&apos;язок</span>
+                  <span>
+                    {isEn
+                      ? 'Create First Relationship'
+                      : "Створити перший зв'язок"}
+                  </span>
                 </button>
               </div>
             </OrnateCard>
@@ -464,17 +510,19 @@ export function RelationsView({
           <div className="max-w-lg mx-auto py-10">
             <OrnateCard contentClassName="px-7 py-8 text-center">
               <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                Зв&apos;язків не знайдено
+                {isEn ? 'No relationships found' : "Зв'язків не знайдено"}
               </h2>
               <p className="text-sm text-[var(--text-secondary)] mt-2 mb-5">
-                За поточними фільтрами або пошуковим запитом збігів немає.
+                {isEn
+                  ? 'No relationships match the current filters or search query.'
+                  : 'За поточними фільтрами або пошуковим запитом збігів немає.'}
               </p>
               <button
                 type="button"
                 onClick={resetFilters}
                 className="px-4 py-2 rounded-lg border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-sm text-[var(--text-primary)] transition-colors"
               >
-                Скинути фільтри
+                {isEn ? 'Reset filters' : 'Скинути фільтри'}
               </button>
             </OrnateCard>
           </div>
@@ -504,13 +552,19 @@ export function RelationsView({
 
               const sourceCat = getCategoryLabel(
                 sourceEntity.categoryCode,
-                worldSchema
+                worldSchema,
+                lang
               );
               const targetCat = getCategoryLabel(
                 targetEntity.categoryCode,
-                worldSchema
+                worldSchema,
+                lang
               );
-              const displayLabel = getRelationDisplayLabel(rel, worldSchema);
+              const displayLabel = getRelationDisplayLabel(
+                rel,
+                worldSchema,
+                lang
+              );
               const baseTypeDef = getRelationTypeDef(
                 rel.relationTypeCode,
                 worldSchema
@@ -532,7 +586,11 @@ export function RelationsView({
                         type="button"
                         onClick={() => onOpenEntityInWorld(sourceEntity.id)}
                         className="group inline-flex items-center gap-2 text-left min-w-0"
-                        title={`Відкрити «${sourceEntity.name}» у Світі`}
+                        title={
+                          isEn
+                            ? `Open "${sourceEntity.name}" in World`
+                            : `Відкрити «${sourceEntity.name}» у Світі`
+                        }
                       >
                         <span className="w-7 h-7 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center justify-center text-[var(--gold-primary)] shrink-0">
                           <WorldCategoryIcon
@@ -560,7 +618,7 @@ export function RelationsView({
                         <span>{displayLabel}</span>
                         {rel.labelOverride && baseTypeDef && (
                           <span className="text-[11px] font-normal text-[var(--text-muted)]">
-                            ({baseTypeDef.label})
+                            ({getLocalizedRelationTypeDefLabel(baseTypeDef, lang)})
                           </span>
                         )}
                       </span>
@@ -570,7 +628,11 @@ export function RelationsView({
                         type="button"
                         onClick={() => onOpenEntityInWorld(targetEntity.id)}
                         className="group inline-flex items-center gap-2 text-left min-w-0"
-                        title={`Відкрити «${targetEntity.name}» у Світі`}
+                        title={
+                          isEn
+                            ? `Open "${targetEntity.name}" in World`
+                            : `Відкрити «${targetEntity.name}» у Світі`
+                        }
                       >
                         <span className="w-7 h-7 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] flex items-center justify-center text-[var(--gold-primary)] shrink-0">
                           <WorldCategoryIcon
@@ -594,8 +656,8 @@ export function RelationsView({
                       <button
                         type="button"
                         onClick={() => openEditModal(rel)}
-                        title="Редагувати зв'язок"
-                        aria-label="Редагувати зв'язок"
+                        title={isEn ? 'Edit relationship' : "Редагувати зв'язок"}
+                        aria-label={isEn ? 'Edit relationship' : "Редагувати зв'язок"}
                         className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                       >
                         <Edit3 className="w-4 h-4" />
@@ -603,8 +665,8 @@ export function RelationsView({
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(rel)}
-                        title="Видалити зв'язок"
-                        aria-label="Видалити зв'язок"
+                        title={isEn ? 'Delete relationship' : "Видалити зв'язок"}
+                        aria-label={isEn ? 'Delete relationship' : "Видалити зв'язок"}
                         className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -635,10 +697,10 @@ export function RelationsView({
 
                       {rel.knowledgePerspectives.length > 0 && (
                         <span>
-                          Перспектива:{' '}
+                          {isEn ? 'Perspective:' : 'Перспектива:'}{' '}
                           <span className="text-[var(--text-secondary)]">
                             {rel.knowledgePerspectives
-                              .map((p) => KNOWLEDGE_PERSPECTIVE_LABELS[p])
+                              .map((p) => getKnowledgePerspectiveLabel(p, lang))
                               .join(' · ')}
                           </span>
                         </span>
@@ -649,7 +711,11 @@ export function RelationsView({
                           type="button"
                           onClick={() => onOpenChapter(chapter.id)}
                           className="inline-flex items-center gap-1 text-[var(--gold-primary)] hover:underline"
-                          title={`Перейти до розділу «${chapter.title}» у рукописі`}
+                          title={
+                            isEn
+                              ? `Go to chapter "${chapter.title}" in manuscript`
+                              : `Перейти до розділу «${chapter.title}» у рукописі`
+                          }
                         >
                           <BookOpen className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate max-w-[240px]">
@@ -668,12 +734,16 @@ export function RelationsView({
                         <Clock className="w-3.5 h-3.5" />
                         <span>
                           {rel.history.length}{' '}
-                          {pluralizeUk(
-                            rel.history.length,
-                            'етап історії',
-                            'етапи історії',
-                            'етапів історії'
-                          )}
+                          {isEn
+                            ? rel.history.length === 1
+                              ? 'history stage'
+                              : 'history stages'
+                            : pluralizeUk(
+                                rel.history.length,
+                                'етап історії',
+                                'етапи історії',
+                                'етапів історії'
+                              )}
                         </span>
                       </button>
                     )}
@@ -714,20 +784,31 @@ export function RelationsView({
       {/* Delete Relation Confirmation */}
       <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="Видалити зв'язок?"
+        title={isEn ? 'Delete relationship?' : "Видалити зв'язок?"}
         description={
           deleteTarget
-            ? `Ви впевнені, що хочете видалити зв'язок «${
-                entitiesById.get(deleteTarget.sourceEntityId)?.name ?? 'Сутність'
-              } — ${
-                entitiesById.get(deleteTarget.targetEntityId)?.name ?? 'Сутність'
-              }» (${getRelationDisplayLabel(
-                deleteTarget,
-                worldSchema
-              )})? Цю дію неможливо скасувати.`
+            ? isEn
+              ? `Are you sure you want to delete the relationship "${
+                  entitiesById.get(deleteTarget.sourceEntityId)?.name ?? 'Entity'
+                } — ${
+                  entitiesById.get(deleteTarget.targetEntityId)?.name ?? 'Entity'
+                }" (${getRelationDisplayLabel(
+                  deleteTarget,
+                  worldSchema,
+                  lang
+                )})? This action cannot be undone.`
+              : `Ви впевнені, що хочете видалити зв'язок «${
+                  entitiesById.get(deleteTarget.sourceEntityId)?.name ?? 'Сутність'
+                } — ${
+                  entitiesById.get(deleteTarget.targetEntityId)?.name ?? 'Сутність'
+                }» (${getRelationDisplayLabel(
+                  deleteTarget,
+                  worldSchema,
+                  lang
+                )})? Цю дію неможливо скасувати.`
             : ''
         }
-        confirmLabel="Видалити зв'язок"
+        confirmLabel={isEn ? 'Delete relationship' : "Видалити зв'язок"}
         danger
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => {

@@ -44,6 +44,10 @@ import { AiPermissionsPanel } from '../components/AiPermissionsPanel';
 import { AiReportsPanel } from '../components/AiReportsPanel';
 import { BrainIcon } from '../components/Icons';
 import { OrnateCard } from '../components/OrnateCard';
+import {
+  getLocalizedCategoryDefLabel,
+  useI18n,
+} from '../i18n/I18nContext';
 
 interface AiAnalysisViewProps {
   project: BookProject;
@@ -57,6 +61,7 @@ interface AiAnalysisViewProps {
   aiProposals: AiProposal[];
   activeIssuedExport: ActiveIssuedAiExport | null;
   theme: EditorTheme;
+  showTechnicalDetails?: boolean;
   onToggleTheme: () => void;
   onNavigate: (screen: ActiveScreen) => void;
   onCreateExport: (
@@ -104,6 +109,7 @@ export function AiAnalysisView({
   aiProposals,
   activeIssuedExport,
   theme,
+  showTechnicalDetails = false,
   onToggleTheme,
   onCreateExport,
   onUpdatePermissions,
@@ -117,6 +123,8 @@ export function AiAnalysisView({
   onOpenMdImport,
   onNotify,
 }: AiAnalysisViewProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [activeTab, setActiveTab] = useState<AiWorkspaceTab>('export');
   const pendingProposalsCount = useMemo(
     () => aiProposals.filter((p) => p.status === 'PENDING').length,
@@ -141,6 +149,7 @@ export function AiAnalysisView({
     () => worldSchema.categories.map((c) => c.code)
   );
   const [includeRelations, setIncludeRelations] = useState(true);
+  const [includeChapterText, setIncludeChapterText] = useState(false);
   const [isBuildingExport, setIsBuildingExport] = useState(false);
   const [showJsonPreview, setShowJsonPreview] = useState(false);
   const [liveFingerprint, setLiveFingerprint] = useState<string>('');
@@ -251,7 +260,12 @@ export function AiAnalysisView({
       }, 2000);
       onNotify('success', successMessage);
     } catch {
-      onNotify('error', 'Не вдалося скопіювати в буфер обміну.');
+      onNotify(
+        'error',
+        isEn
+          ? 'Failed to copy to clipboard.'
+          : 'Не вдалося скопіювати в буфер обміну.'
+      );
     }
   };
 
@@ -276,7 +290,9 @@ export function AiAnalysisView({
     URL.revokeObjectURL(url);
     onNotify(
       'success',
-      `Файл ${activeIssuedExport.record.export_id}.json завантажено.`
+      isEn
+        ? `File ${activeIssuedExport.record.export_id}.json downloaded.`
+        : `Файл ${activeIssuedExport.record.export_id}.json завантажено.`
     );
   };
 
@@ -289,7 +305,9 @@ export function AiAnalysisView({
     ) {
       onNotify(
         'warning',
-        'Оберіть хоча б один розділ або категорію для вибіркового експорту.'
+        isEn
+          ? 'Select at least one chapter or category for selective export.'
+          : 'Оберіть хоча б один розділ або категорію для вибіркового експорту.'
       );
       return;
     }
@@ -307,6 +325,7 @@ export function AiAnalysisView({
             ? worldSchema.categories.map((c) => c.code)
             : selectedCategoryCodes,
         includeRelations,
+        includeChapterText,
       });
     } finally {
       setIsBuildingExport(false);
@@ -350,32 +369,48 @@ export function AiAnalysisView({
             <div className="flex items-center gap-2.5">
               <BrainIcon className="w-7 h-7 text-[var(--gold-primary)] shrink-0" />
               <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--text-primary)] tracking-wide">
-                Аналіз AI
+                {isEn ? 'AI Analysis' : 'Аналіз AI'}
               </h1>
-              <span className="px-2 py-0.5 rounded text-[11px] font-medium border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] text-[var(--gold-primary)] whitespace-nowrap">
-                Протокол v2.0
-              </span>
+              {showTechnicalDetails && (
+                <span className="px-2 py-0.5 rounded text-[11px] font-medium border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] text-[var(--gold-primary)] whitespace-nowrap">
+                  {isEn ? 'Protocol v2.0' : 'Протокол v2.0'}
+                </span>
+              )}
             </div>
             <p className="text-sm text-[var(--text-muted)] mt-1.5">
-              Офлайн-підготовка пакетів рукопису та енциклопедії, незмінний реєстр експортів і контроль дозволів ШІ
+              {showTechnicalDetails
+                ? isEn
+                  ? 'Offline manuscript & encyclopedia package preparation, immutable export registry, and AI permission control'
+                  : 'Офлайн-підготовка пакетів рукопису та енциклопедії, незмінний реєстр експортів і контроль дозволів ШІ'
+                : isEn
+                ? 'Offline file preparation to check your book, characters, and contradictions in external AI'
+                : 'Офлайн-підготовка файлів для перевірки книги, персонажів і суперечностей у зовнішньому ШІ'}
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {liveFingerprint && (
+            {showTechnicalDetails && liveFingerprint && (
               <button
                 type="button"
                 onClick={() =>
                   void handleCopyText(
                     liveFingerprint,
                     'live-fp',
-                    'Відбиток схеми (SHA-256) скопійовано.'
+                    isEn
+                      ? 'Schema fingerprint (SHA-256) copied.'
+                      : 'Відбиток схеми (SHA-256) скопійовано.'
                   )
                 }
-                title={`Поточний SHA-256 схеми світу: ${liveFingerprint}`}
+                title={
+                  isEn
+                    ? `Current world schema SHA-256: ${liveFingerprint}`
+                    : `Поточний SHA-256 схеми світу: ${liveFingerprint}`
+                }
                 className="h-9 px-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:border-[var(--gold-border)] inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] transition-colors"
               >
-                <span className="text-[var(--text-muted)]">Схема:</span>
+                <span className="text-[var(--text-muted)]">
+                  {isEn ? 'Schema:' : 'Схема:'}
+                </span>
                 <code className="font-code text-[var(--gold-primary)]">
                   {truncateHash(liveFingerprint)}
                 </code>
@@ -390,8 +425,24 @@ export function AiAnalysisView({
             <button
               type="button"
               onClick={onToggleTheme}
-              title={theme === 'dark' ? 'Світла тема' : 'Темна тема'}
-              aria-label={theme === 'dark' ? 'Світла тема' : 'Темна тема'}
+              title={
+                theme === 'dark'
+                  ? isEn
+                    ? 'Light theme'
+                    : 'Світла тема'
+                  : isEn
+                  ? 'Dark theme'
+                  : 'Темна тема'
+              }
+              aria-label={
+                theme === 'dark'
+                  ? isEn
+                    ? 'Light theme'
+                    : 'Світла тема'
+                  : isEn
+                  ? 'Dark theme'
+                  : 'Темна тема'
+              }
               className="h-9 w-9 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--gold-primary)] transition-colors"
             >
               {theme === 'dark' ? (
@@ -406,7 +457,9 @@ export function AiAnalysisView({
         {/* Sub-navigation Tabs */}
         <div
           role="tablist"
-          aria-label="Розділи модуля Аналіз AI"
+          aria-label={
+            isEn ? 'AI Analysis module sections' : 'Розділи модуля Аналіз AI'
+          }
           className="inline-flex h-10 p-1 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] gap-1"
         >
           <button
@@ -420,7 +473,13 @@ export function AiAnalysisView({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
-            Експорт для ШІ (v2.0)
+            {showTechnicalDetails
+              ? isEn
+                ? 'Export for AI (v2.0)'
+                : 'Експорт для ШІ (v2.0)'
+              : isEn
+              ? 'Export for AI'
+              : 'Експорт для ШІ'}
           </button>
           <button
             type="button"
@@ -433,7 +492,7 @@ export function AiAnalysisView({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
             }`}
           >
-            <span>Імпорт</span>
+            <span>{isEn ? 'Import' : 'Імпорт'}</span>
             {pendingProposalsCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full text-[11px] leading-none border border-[var(--gold-border)] bg-[var(--bg-surface)] text-[var(--gold-primary)] tabular-nums">
                 {pendingProposalsCount}
@@ -452,7 +511,7 @@ export function AiAnalysisView({
             }`}
           >
             <FileBarChart2 className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-            <span>Звіти</span>
+            <span>{isEn ? 'Reports' : 'Звіти'}</span>
             {reportsBadgeCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full text-[11px] leading-none border border-[var(--gold-border)] bg-[var(--bg-surface)] text-[var(--gold-primary)] tabular-nums">
                 {reportsBadgeCount}
@@ -471,7 +530,7 @@ export function AiAnalysisView({
             }`}
           >
             <Shield className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-            <span>Дозволи ШІ</span>
+            <span>{isEn ? 'AI Permissions' : 'Дозволи ШІ'}</span>
           </button>
         </div>
 
@@ -485,25 +544,53 @@ export function AiAnalysisView({
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--gold-divider)]">
                 <div>
                   <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                    Формування пакета протоколу v2.0
+                    {showTechnicalDetails
+                      ? isEn
+                        ? 'Protocol v2.0 Package Builder'
+                        : 'Формування пакета протоколу v2.0'
+                      : isEn
+                      ? 'AI Analysis Package'
+                      : 'Пакет для аналізу ШІ'}
                   </h2>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    Кожен сформований експорт отримує незмінний{' '}
-                    <code className="font-code text-[var(--gold-primary)]">
-                      export_id
-                    </code>{' '}
-                    та детермінований SHA-256{' '}
-                    <code className="font-code text-[var(--gold-primary)]">
-                      schema_fingerprint
-                    </code>
-                    .
+                    {showTechnicalDetails ? (
+                      isEn ? (
+                        <>
+                          Each generated export receives an immutable{' '}
+                          <code className="font-code text-[var(--gold-primary)]">
+                            export_id
+                          </code>{' '}
+                          and deterministic SHA-256{' '}
+                          <code className="font-code text-[var(--gold-primary)]">
+                            schema_fingerprint
+                          </code>
+                          .
+                        </>
+                      ) : (
+                        <>
+                          Кожен сформований експорт отримує незмінний{' '}
+                          <code className="font-code text-[var(--gold-primary)]">
+                            export_id
+                          </code>{' '}
+                          та детермінований SHA-256{' '}
+                          <code className="font-code text-[var(--gold-primary)]">
+                            schema_fingerprint
+                          </code>
+                          .
+                        </>
+                      )
+                    ) : isEn ? (
+                      'Generate a file to verify lore, characters, and contradictions in an external AI.'
+                    ) : (
+                      'Сформуйте файл для перевірки лору, персонажів та суперечностей у зовнішньому ШІ.'
+                    )}
                   </p>
                 </div>
 
                 {/* Uniform h-10 Scope Segmented Control */}
                 <div
                   role="group"
-                  aria-label="Режим експорту"
+                  aria-label={isEn ? 'Export mode' : 'Режим експорту'}
                   className="inline-flex h-10 p-1 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] shrink-0 self-start md:self-auto"
                 >
                   <button
@@ -515,7 +602,7 @@ export function AiAnalysisView({
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                     }`}
                   >
-                    Повний експорт
+                    {isEn ? 'Full Export' : 'Повний експорт'}
                   </button>
                   <button
                     type="button"
@@ -526,7 +613,7 @@ export function AiAnalysisView({
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                     }`}
                   >
-                    Вибірковий експорт
+                    {isEn ? 'Selective Export' : 'Вибірковий експорт'}
                   </button>
                 </div>
               </div>
@@ -536,26 +623,34 @@ export function AiAnalysisView({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
                     <div className="text-xs text-[var(--text-muted)]">
-                      Розділи рукопису (.md)
+                      {includeChapterText
+                        ? isEn
+                          ? 'Manuscript chapters (with .md text)'
+                          : 'Розділи рукопису (з текстом .md)'
+                        : isEn
+                        ? 'Manuscript chapters (structure & IDs only)'
+                        : 'Розділи рукопису (лише структура та ID)'}
                     </div>
                     <div className="font-display text-2xl font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-                      {formatNumberUk(chaptersMeta.length)}
+                      {formatNumberUk(chaptersMeta.length, lang)}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
                     <div className="text-xs text-[var(--text-muted)]">
-                      Сутності світу
+                      {isEn ? 'World entities' : 'Сутності світу'}
                     </div>
                     <div className="font-display text-2xl font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-                      {formatNumberUk(worldEntities.length)}
+                      {formatNumberUk(worldEntities.length, lang)}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
                     <div className="text-xs text-[var(--text-muted)]">
-                      Зв’язки між сутностями
+                      {isEn
+                        ? 'Entity relationships'
+                        : 'Зв’язки між сутностями'}
                     </div>
                     <div className="font-display text-2xl font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-                      {formatNumberUk(selectionPreviewCounts.relations)}
+                      {formatNumberUk(selectionPreviewCounts.relations, lang)}
                     </div>
                   </div>
                 </div>
@@ -565,8 +660,9 @@ export function AiAnalysisView({
                   <div className="rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] p-4 flex flex-col max-h-72">
                     <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[var(--gold-divider)]">
                       <span className="text-xs font-medium text-[var(--text-primary)]">
-                        Частини та розділи ({selectedChapterIds.length}/
-                        {chaptersMeta.length})
+                        {isEn
+                          ? `Parts & chapters (${selectedChapterIds.length}/${chaptersMeta.length})`
+                          : `Частини та розділи (${selectedChapterIds.length}/${chaptersMeta.length})`}
                       </span>
                       <div className="flex items-center gap-2 text-[11px]">
                         <button
@@ -576,7 +672,7 @@ export function AiAnalysisView({
                           }
                           className="text-[var(--gold-primary)] hover:underline"
                         >
-                          Усі
+                          {isEn ? 'All' : 'Усі'}
                         </button>
                         <span className="text-[var(--text-muted)]">/</span>
                         <button
@@ -584,7 +680,7 @@ export function AiAnalysisView({
                           onClick={() => setSelectedChapterIds([])}
                           className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         >
-                          Жодного
+                          {isEn ? 'None' : 'Жодного'}
                         </button>
                       </div>
                     </div>
@@ -592,7 +688,9 @@ export function AiAnalysisView({
                     <div className="overflow-y-auto space-y-3 pr-1">
                       {chaptersMeta.length === 0 ? (
                         <p className="text-xs text-[var(--text-muted)]">
-                          У проєкті ще немає розділів рукопису.
+                          {isEn
+                            ? 'There are no manuscript chapters in this project yet.'
+                            : 'У проєкті ще немає розділів рукопису.'}
                         </p>
                       ) : (
                         sortedParts.map((part) => {
@@ -636,7 +734,8 @@ export function AiAnalysisView({
                                       </span>
                                     </span>
                                     <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
-                                      {formatNumberUk(ch.wordCount)} сл.
+                                      {formatNumberUk(ch.wordCount, lang)}{' '}
+                                      {isEn ? 'w.' : 'сл.'}
                                     </span>
                                   </label>
                                 ))}
@@ -652,8 +751,9 @@ export function AiAnalysisView({
                   <div className="rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] p-4 flex flex-col max-h-72">
                     <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[var(--gold-divider)]">
                       <span className="text-xs font-medium text-[var(--text-primary)]">
-                        Категорії світу ({selectedCategoryCodes.length}/
-                        {visibleCategories.length})
+                        {isEn
+                          ? `World categories (${selectedCategoryCodes.length}/${visibleCategories.length})`
+                          : `Категорії світу (${selectedCategoryCodes.length}/${visibleCategories.length})`}
                       </span>
                       <div className="flex items-center gap-2 text-[11px]">
                         <button
@@ -665,7 +765,7 @@ export function AiAnalysisView({
                           }
                           className="text-[var(--gold-primary)] hover:underline"
                         >
-                          Усі
+                          {isEn ? 'All' : 'Усі'}
                         </button>
                         <span className="text-[var(--text-muted)]">/</span>
                         <button
@@ -673,7 +773,7 @@ export function AiAnalysisView({
                           onClick={() => setSelectedCategoryCodes([])}
                           className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         >
-                          Жодної
+                          {isEn ? 'None' : 'Жодної'}
                         </button>
                       </div>
                     </div>
@@ -695,7 +795,9 @@ export function AiAnalysisView({
                                 onChange={() => toggleCategory(cat.code)}
                                 className="accent-[var(--gold-primary)] rounded"
                               />
-                              <span className="truncate">{cat.label}</span>
+                              <span className="truncate">
+                                {getLocalizedCategoryDefLabel(cat, lang)}
+                              </span>
                             </span>
                             <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
                               {count}
@@ -708,29 +810,60 @@ export function AiAnalysisView({
                 </div>
               )}
 
-              {/* Include Relations Toggle + Privacy Notice + Primary CTA */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-                <div className="space-y-2">
-                  <label className="inline-flex items-center gap-2.5 text-xs sm:text-sm text-[var(--text-primary)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={includeRelations}
-                      onChange={(e) => setIncludeRelations(e.target.checked)}
-                      className="accent-[var(--gold-primary)] rounded w-4 h-4"
-                    />
-                    <span>
-                      Включити зв’язки між експортованими сутностями (
-                      <span className="tabular-nums text-[var(--gold-primary)] font-medium">
-                        {selectionPreviewCounts.relations}
+              {/* Export Toggles (Relations + Optional Chapter Text) + Privacy Notice + Primary CTA */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2">
+                <div className="space-y-2.5">
+                  <div className="flex flex-col gap-2">
+                    <label className="inline-flex items-center gap-2.5 text-xs sm:text-sm text-[var(--text-primary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={includeChapterText}
+                        onChange={(e) => setIncludeChapterText(e.target.checked)}
+                        className="accent-[var(--gold-primary)] rounded w-4 h-4 shrink-0"
+                      />
+                      <span>
+                        {isEn
+                          ? 'Include chapter text in JSON'
+                          : 'Включити текст розділів у JSON'}{' '}
+                        <span className="text-xs text-[var(--text-muted)]">
+                          (
+                          {includeChapterText
+                            ? isEn
+                              ? `enabled — embeds clean .md for ${selectionPreviewCounts.chapters} ch.`
+                              : `увімкнено — вбудує чистий .md для ${selectionPreviewCounts.chapters} розд.`
+                            : isEn
+                            ? 'off by default — lightweight JSON with chapter structure & IDs only'
+                            : 'вимкнено за замовчуванням — легкий JSON лише зі структурою та ID розділів'}
+                          )
+                        </span>
                       </span>
-                      )
-                    </span>
-                  </label>
+                    </label>
+
+                    <label className="inline-flex items-center gap-2.5 text-xs sm:text-sm text-[var(--text-primary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={includeRelations}
+                        onChange={(e) => setIncludeRelations(e.target.checked)}
+                        className="accent-[var(--gold-primary)] rounded w-4 h-4 shrink-0"
+                      />
+                      <span>
+                        {isEn
+                          ? 'Include relationships between exported entities ('
+                          : 'Включити зв’язки між експортованими сутностями ('}
+                        <span className="tabular-nums text-[var(--gold-primary)] font-medium">
+                          {selectionPreviewCounts.relations}
+                        </span>
+                        )
+                      </span>
+                    </label>
+                  </div>
+
                   <p className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-[var(--gold-primary)] shrink-0" />
                     <span>
-                      Ізоляція приватності: нотатки до розділів, фрагментні нотатки,
-                      зображення сутностей і локальні шляхи не потрапляють до пакета.
+                      {isEn
+                        ? 'Privacy isolation: chapter notes, fragment notes, entity images, and local paths are never included in the package.'
+                        : 'Ізоляція приватності: нотатки до розділів, фрагментні нотатки, зображення сутностей і локальні шляхи не потрапляють до пакета.'}
                     </span>
                   </p>
                 </div>
@@ -744,10 +877,24 @@ export function AiAnalysisView({
                   <Sparkles className="w-4 h-4" />
                   <span>
                     {isBuildingExport
-                      ? 'Фіксація у реєстрі…'
+                      ? isEn
+                        ? 'Preparing package…'
+                        : 'Підготовка пакета…'
                       : activeIssuedExport
-                      ? 'Сформувати новий пакет v2.0'
-                      : 'Сформувати пакет v2.0'}
+                      ? showTechnicalDetails
+                        ? isEn
+                          ? 'Generate New v2.0 Package'
+                          : 'Сформувати новий пакет v2.0'
+                        : isEn
+                        ? 'Generate New Package'
+                        : 'Сформувати новий пакет'
+                      : showTechnicalDetails
+                      ? isEn
+                        ? 'Generate v2.0 Package'
+                        : 'Сформувати пакет v2.0'
+                      : isEn
+                      ? 'Generate AI Package'
+                      : 'Сформувати пакет для ШІ'}
                   </span>
                 </button>
               </div>
@@ -761,16 +908,32 @@ export function AiAnalysisView({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-medium border border-[var(--gold-border)] bg-[var(--bg-active)] text-[var(--gold-primary)]">
                         <Check className="w-3.5 h-3.5" />
-                        <span>Зафіксовано у реєстрі</span>
+                        <span>
+                          {isEn ? 'Recorded in registry' : 'Зафіксовано у реєстрі'}
+                        </span>
                       </span>
                       <span className="text-xs text-[var(--text-muted)]">
                         {activeIssuedExport.record.scope === 'full'
-                          ? 'Повний експорт'
+                          ? isEn
+                            ? 'Full export'
+                            : 'Повний експорт'
+                          : isEn
+                          ? 'Selective export'
                           : 'Вибірковий експорт'}
+                        {' · '}
+                        {activeIssuedExport.record.include_chapter_text === false
+                          ? isEn
+                            ? 'chapter structure only'
+                            : 'лише структура розділів'
+                          : isEn
+                          ? 'with chapter text'
+                          : 'з текстом розділів'}
                       </span>
                     </div>
                     <h3 className="font-display text-2xl font-semibold text-[var(--text-primary)] mt-1.5">
-                      Активний пакет для AI-аналізу
+                      {isEn
+                        ? 'Active AI Analysis Package'
+                        : 'Активний пакет для AI-аналізу'}
                     </h3>
                   </div>
 
@@ -781,7 +944,13 @@ export function AiAnalysisView({
                         void handleCopyText(
                           activeIssuedExport.jsonString,
                           'active-json',
-                          'JSON-пакет протоколу v2.0 скопійовано.'
+                          showTechnicalDetails
+                            ? isEn
+                              ? 'Protocol v2.0 JSON package copied.'
+                              : 'JSON-пакет протоколу v2.0 скопійовано.'
+                            : isEn
+                            ? 'AI package copied.'
+                            : 'Пакет для ШІ скопійовано.'
                         )
                       }
                       className="h-9 px-3.5 rounded-md border border-[var(--gold-border)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-2 transition-colors whitespace-nowrap"
@@ -791,7 +960,7 @@ export function AiAnalysisView({
                       ) : (
                         <Copy className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
                       )}
-                      <span>Копіювати JSON</span>
+                      <span>{isEn ? 'Copy JSON' : 'Копіювати JSON'}</span>
                     </button>
 
                     <button
@@ -800,127 +969,210 @@ export function AiAnalysisView({
                       className="h-9 px-3.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-xs font-medium hover:brightness-105 inline-flex items-center gap-2 transition-all whitespace-nowrap shadow-sm"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Завантажити .json</span>
+                      <span>{isEn ? 'Download .json' : 'Завантажити .json'}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setShowJsonPreview((v) => !v)}
-                      className="h-9 px-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                    >
-                      <FileCode2 className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                      <span>Перегляд JSON</span>
-                      {showJsonPreview ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Metadata Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-                    <div className="text-[var(--text-muted)]">export_id</div>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <code className="font-code text-[var(--text-primary)] truncate">
-                        {activeIssuedExport.record.export_id}
-                      </code>
+                    {showTechnicalDetails && (
                       <button
                         type="button"
-                        onClick={() =>
-                          void handleCopyText(
-                            activeIssuedExport.record.export_id,
-                            'exp-id',
-                            'export_id скопійовано.'
-                          )
-                        }
-                        title="Копіювати export_id"
-                        className="text-[var(--text-muted)] hover:text-[var(--gold-primary)] shrink-0"
+                        onClick={() => setShowJsonPreview((v) => !v)}
+                        className="h-9 px-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                       >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-                    <div className="text-[var(--text-muted)]">ai_session_id</div>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <code className="font-code text-[var(--text-primary)] truncate">
-                        {activeIssuedExport.record.ai_session_id}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleCopyText(
-                            activeIssuedExport.record.ai_session_id,
-                            'sess-id',
-                            'ai_session_id скопійовано.'
-                          )
-                        }
-                        title="Копіювати ai_session_id"
-                        className="text-[var(--text-muted)] hover:text-[var(--gold-primary)] shrink-0"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-                    <div className="text-[var(--text-muted)]">
-                      schema_fingerprint (SHA-256)
-                    </div>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <code
-                        title={activeIssuedExport.record.schema_fingerprint}
-                        className="font-code text-[var(--gold-primary)] truncate"
-                      >
-                        {truncateHash(
-                          activeIssuedExport.record.schema_fingerprint
+                        <FileCode2 className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
+                        <span>{isEn ? 'JSON Preview' : 'Перегляд JSON'}</span>
+                        {showJsonPreview ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
                         )}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleCopyText(
-                            activeIssuedExport.record.schema_fingerprint,
-                            'fp-active',
-                            'SHA-256 schema_fingerprint скопійовано.'
-                          )
-                        }
-                        title="Копіювати повний SHA-256"
-                        className="text-[var(--text-muted)] hover:text-[var(--gold-primary)] shrink-0"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
                       </button>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
-                    <div className="text-[var(--text-muted)]">
-                      Дата та склад пакета
-                    </div>
-                    <div className="mt-1 text-[var(--text-primary)] font-medium tabular-nums">
-                      {formatDateShortUk(activeIssuedExport.record.created_at)},{' '}
-                      {formatTimeShortUk(activeIssuedExport.record.created_at)}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-                      {activeIssuedExport.record.counts.chapters} розд. ·{' '}
-                      {activeIssuedExport.record.counts.entities} сутн. ·{' '}
-                      {activeIssuedExport.record.counts.relations} зв.
-                    </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Collapsible Formatted JSON Preview */}
-                {showJsonPreview && (
+                {/* Metadata Grid (full technical grid when enabled, clean summary bar by default) */}
+                {showTechnicalDetails ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
+                      <div className="text-[var(--text-muted)]">export_id</div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <code className="font-code text-[var(--text-primary)] truncate">
+                          {activeIssuedExport.record.export_id}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(
+                              activeIssuedExport.record.export_id,
+                              'exp-id',
+                              isEn ? 'export_id copied.' : 'export_id скопійовано.'
+                            )
+                          }
+                          title={isEn ? 'Copy export_id' : 'Копіювати export_id'}
+                          className="text-[var(--text-muted)] hover:text-[var(--gold-primary)] shrink-0"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
+                      <div className="text-[var(--text-muted)]">ai_session_id</div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <code className="font-code text-[var(--text-primary)] truncate">
+                          {activeIssuedExport.record.ai_session_id}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(
+                              activeIssuedExport.record.ai_session_id,
+                              'sess-id',
+                              isEn
+                                ? 'ai_session_id copied.'
+                                : 'ai_session_id скопійовано.'
+                            )
+                          }
+                          title={
+                            isEn ? 'Copy ai_session_id' : 'Копіювати ai_session_id'
+                          }
+                          className="text-[var(--text-muted)] hover:text-[var(--gold-primary)] shrink-0"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
+                      <div className="text-[var(--text-muted)]">
+                        schema_fingerprint (SHA-256)
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <code
+                          title={activeIssuedExport.record.schema_fingerprint}
+                          className="font-code text-[var(--gold-primary)] truncate"
+                        >
+                          {truncateHash(
+                            activeIssuedExport.record.schema_fingerprint
+                          )}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(
+                              activeIssuedExport.record.schema_fingerprint,
+                              'fp-active',
+                              isEn
+                                ? 'SHA-256 schema_fingerprint copied.'
+                                : 'SHA-256 schema_fingerprint скопійовано.'
+                            )
+                          }
+                          title={
+                            isEn ? 'Copy full SHA-256' : 'Копіювати повний SHA-256'
+                          }
+                          className="text-[var(--text-muted)] hover:text-[var(--gold-primary)] shrink-0"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)]">
+                      <div className="text-[var(--text-muted)]">
+                        {isEn
+                          ? 'Date & package contents'
+                          : 'Дата та склад пакета'}
+                      </div>
+                      <div className="mt-1 text-[var(--text-primary)] font-medium tabular-nums">
+                        {formatDateShortUk(
+                          activeIssuedExport.record.created_at,
+                          lang
+                        )}
+                        ,{' '}
+                        {formatTimeShortUk(
+                          activeIssuedExport.record.created_at,
+                          lang
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
+                        {activeIssuedExport.record.counts.chapters}{' '}
+                        {isEn ? 'ch.' : 'розд.'} ·{' '}
+                        {activeIssuedExport.record.counts.entities}{' '}
+                        {isEn ? 'ent.' : 'сутн.'} ·{' '}
+                        {activeIssuedExport.record.counts.relations}{' '}
+                        {isEn ? 'rel.' : 'зв.'}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="text-[var(--text-secondary)]">
+                      {isEn ? 'Generated:' : 'Сформовано:'}{' '}
+                      <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                        {formatDateShortUk(
+                          activeIssuedExport.record.created_at,
+                          lang
+                        )}
+                        ,{' '}
+                        {formatTimeShortUk(
+                          activeIssuedExport.record.created_at,
+                          lang
+                        )}
+                      </span>
+                    </div>
+                    <div className="text-[var(--text-secondary)] tabular-nums">
+                      {activeIssuedExport.record.counts.chapters}{' '}
+                      {isEn
+                        ? activeIssuedExport.record.counts.chapters === 1
+                          ? 'chapter'
+                          : 'chapters'
+                        : pluralizeUk(
+                            activeIssuedExport.record.counts.chapters,
+                            'розділ',
+                            'розділи',
+                            'розділів'
+                          )}{' '}
+                      · {activeIssuedExport.record.counts.entities}{' '}
+                      {isEn
+                        ? activeIssuedExport.record.counts.entities === 1
+                          ? 'entity'
+                          : 'entities'
+                        : pluralizeUk(
+                            activeIssuedExport.record.counts.entities,
+                            'сутність',
+                            'сутності',
+                            'сутностей'
+                          )}{' '}
+                      · {activeIssuedExport.record.counts.relations}{' '}
+                      {isEn
+                        ? activeIssuedExport.record.counts.relations === 1
+                          ? 'relationship'
+                          : 'relationships'
+                        : pluralizeUk(
+                            activeIssuedExport.record.counts.relations,
+                            "зв'язок",
+                            "зв'язки",
+                            "зв'язків"
+                          )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Collapsible Formatted JSON Preview (Technical Mode only) */}
+                {showTechnicalDetails && showJsonPreview && (
                   <div className="rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-inset)] overflow-hidden">
                     <div className="px-3.5 py-2 border-b border-[var(--gold-divider)] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                      <span>Попередній перегляд пакета AI JSON v2.0</span>
+                      <span>
+                        {isEn
+                          ? 'AI JSON v2.0 Package Preview'
+                          : 'Попередній перегляд пакета AI JSON v2.0'}
+                      </span>
                       <span className="tabular-nums">
-                        {formatNumberUk(activeIssuedExport.jsonString.length)}{' '}
-                        симв.
+                        {formatNumberUk(
+                          activeIssuedExport.jsonString.length,
+                          lang
+                        )}{' '}
+                        {isEn ? 'chars' : 'симв.'}
                       </span>
                     </div>
                     <pre className="p-4 max-h-96 overflow-auto font-code text-xs leading-relaxed text-[var(--text-secondary)] whitespace-pre">
@@ -936,26 +1188,48 @@ export function AiAnalysisView({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[var(--gold-divider)]">
                 <div>
                   <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                    Реєстр виданих експортів
+                    {showTechnicalDetails
+                      ? isEn
+                        ? 'Issued Export Registry'
+                        : 'Реєстр виданих експортів'
+                      : isEn
+                      ? 'Export History'
+                      : 'Історія експортів'}
                   </h2>
                   <p className="text-xs text-[var(--text-muted)] mt-1">
-                    Незмінний локальний журнал зафіксованих пакетів із знімками версій та відбитками схеми.
+                    {showTechnicalDetails
+                      ? isEn
+                        ? 'Immutable local log of recorded packages with version snapshots and schema fingerprints.'
+                        : 'Незмінний локальний журнал зафіксованих пакетів із знімками версій та відбитками схеми.'
+                      : isEn
+                      ? 'List of all files you have generated for external book analysis.'
+                      : 'Список усіх файлів, які ви формували для зовнішнього аналізу книги.'}
                   </p>
                 </div>
                 <span className="text-xs text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
-                  {formatNumberUk(aiExports.length)}{' '}
-                  {pluralizeUk(
-                    aiExports.length,
-                    'запис',
-                    'записи',
-                    'записів'
-                  )}
+                  {formatNumberUk(aiExports.length, lang)}{' '}
+                  {isEn
+                    ? aiExports.length === 1
+                      ? 'record'
+                      : 'records'
+                    : pluralizeUk(
+                        aiExports.length,
+                        'запис',
+                        'записи',
+                        'записів'
+                      )}
                 </span>
               </div>
 
               {aiExports.length === 0 ? (
                 <p className="text-sm text-[var(--text-muted)] py-6 text-center">
-                  Реєстр експортів ще порожній. Сформуйте перший пакет протоколу v2.0 вище, щоб зафіксувати знімок для аналізу.
+                  {showTechnicalDetails
+                    ? isEn
+                      ? 'Export registry is empty. Generate the first Protocol v2.0 package above to record an analysis snapshot.'
+                      : 'Реєстр експортів ще порожній. Сформуйте перший пакет протоколу v2.0 вище, щоб зафіксувати знімок для аналізу.'
+                    : isEn
+                    ? 'Export history is empty. Generate the first package above to share book data for AI analysis.'
+                    : 'Історія експортів ще порожня. Сформуйте перший пакет вище, щоб передати дані книги на перевірку ШІ.'}
                 </p>
               ) : (
                 <div className="mt-4 space-y-2.5">
@@ -973,61 +1247,101 @@ export function AiAnalysisView({
                       >
                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            <code className="font-code text-xs font-medium text-[var(--text-primary)]">
-                              {item.export_id}
-                            </code>
+                            {showTechnicalDetails ? (
+                              <code className="font-code text-xs font-medium text-[var(--text-primary)]">
+                                {item.export_id}
+                              </code>
+                            ) : (
+                              <span className="text-xs font-medium text-[var(--text-primary)] tabular-nums">
+                                {formatDateShortUk(item.created_at, lang)},{' '}
+                                {formatTimeShortUk(item.created_at, lang)}
+                              </span>
+                            )}
                             <span className="text-[11px] px-2 py-0.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
-                              {item.scope === 'full' ? 'Повний' : 'Вибірковий'}
+                              {item.scope === 'full'
+                                ? isEn
+                                  ? 'Full'
+                                  : 'Повний'
+                                : isEn
+                                ? 'Selective'
+                                : 'Вибірковий'}
                             </span>
+                            {typeof item.include_chapter_text === 'boolean' && (
+                              <span className="text-[11px] px-2 py-0.5 rounded border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
+                                {item.include_chapter_text
+                                  ? isEn
+                                    ? 'With .md text'
+                                    : 'З текстом .md'
+                                  : isEn
+                                  ? 'Structure only'
+                                  : 'Лише структура'}
+                              </span>
+                            )}
                             {isActive && (
                               <span className="text-[11px] px-2 py-0.5 rounded border border-[var(--gold-border)] text-[var(--gold-primary)] font-medium">
-                                Поточний у сесії
+                                {isEn ? 'Current in session' : 'Поточний у сесії'}
                               </span>
                             )}
                           </div>
 
-                          <div className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
-                            {formatDateShortUk(item.created_at)},{' '}
-                            {formatTimeShortUk(item.created_at)}
-                          </div>
+                          {showTechnicalDetails ? (
+                            <div className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                              {formatDateShortUk(item.created_at, lang)},{' '}
+                              {formatTimeShortUk(item.created_at, lang)}
+                            </div>
+                          ) : (
+                            <div className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+                              {item.counts.chapters} {isEn ? 'ch.' : 'розд.'} ·{' '}
+                              {item.counts.entities} {isEn ? 'ent.' : 'сутн.'} ·{' '}
+                              {item.counts.relations} {isEn ? 'rel.' : 'зв.'}
+                            </div>
+                          )}
                         </div>
 
-                        <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--text-secondary)]">
-                          <span>
-                            Сесія:{' '}
-                            <code className="font-code text-[var(--text-primary)]">
-                              {item.ai_session_id}
-                            </code>
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span>Схема:</span>
-                            <code
-                              title={item.schema_fingerprint}
-                              className="font-code text-[var(--gold-primary)]"
-                            >
-                              {truncateHash(item.schema_fingerprint)}
-                            </code>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCopyText(
-                                  item.schema_fingerprint,
-                                  `reg-${item.export_id}`,
-                                  'Відбиток SHA-256 скопійовано.'
-                                )
-                              }
-                              title="Копіювати повний SHA-256"
-                              className="text-[var(--text-muted)] hover:text-[var(--gold-primary)]"
-                            >
-                              <Copy className="w-3 h-3" />
-                            </button>
-                          </span>
-                          <span className="tabular-nums text-[var(--text-muted)]">
-                            {item.counts.chapters} розд. ·{' '}
-                            {item.counts.entities} сутн. ·{' '}
-                            {item.counts.relations} зв.
-                          </span>
-                        </div>
+                        {showTechnicalDetails && (
+                          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--text-secondary)]">
+                            <span>
+                              {isEn ? 'Session:' : 'Сесія:'}{' '}
+                              <code className="font-code text-[var(--text-primary)]">
+                                {item.ai_session_id}
+                              </code>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>{isEn ? 'Schema:' : 'Схема:'}</span>
+                              <code
+                                title={item.schema_fingerprint}
+                                className="font-code text-[var(--gold-primary)]"
+                              >
+                                {truncateHash(item.schema_fingerprint)}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyText(
+                                    item.schema_fingerprint,
+                                    `reg-${item.export_id}`,
+                                    isEn
+                                      ? 'SHA-256 fingerprint copied.'
+                                      : 'Відбиток SHA-256 скопійовано.'
+                                  )
+                                }
+                                title={
+                                  isEn
+                                    ? 'Copy full SHA-256'
+                                    : 'Копіювати повний SHA-256'
+                                }
+                                className="text-[var(--text-muted)] hover:text-[var(--gold-primary)]"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                            </span>
+                            <span className="tabular-nums text-[var(--text-muted)]">
+                              {item.counts.chapters} {isEn ? 'ch.' : 'розд.'} ·{' '}
+                              {item.counts.entities} {isEn ? 'ent.' : 'сутн.'} ·{' '}
+                              {item.counts.relations} {isEn ? 'rel.' : 'зв.'}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1056,6 +1370,7 @@ export function AiAnalysisView({
               onRollbackSession={onRollbackSession}
               onOpenChapter={onOpenChapter}
               onNotify={onNotify}
+              showTechnicalDetails={showTechnicalDetails}
             />
 
             <OrnateCard as="section" contentClassName="p-7">
@@ -1066,14 +1381,29 @@ export function AiAnalysisView({
                   </div>
                   <div className="min-w-0">
                     <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                      Імпорт рукопису (.md)
+                      {isEn
+                        ? 'Import Manuscript (.md)'
+                        : 'Імпорт рукопису (.md)'}
                     </h2>
                     <p className="text-sm text-[var(--text-secondary)] mt-1.5 leading-relaxed">
-                      Завантажте локальний файл Markdown у кодуванні UTF-8. Якщо у файлі є заголовки{' '}
-                      <code className="font-code text-[var(--gold-primary)]">
-                        ##{' '}
-                      </code>
-                      , ви зможете автоматично розділити текст на окремі розділи або імпортувати його як один розділ.
+                      {isEn ? (
+                        <>
+                          Upload a local UTF-8 Markdown file. If the file contains{' '}
+                          <code className="font-code text-[var(--gold-primary)]">
+                            ##{' '}
+                          </code>
+                          headings, you can automatically split the text into
+                          separate chapters or import it as a single chapter.
+                        </>
+                      ) : (
+                        <>
+                          Завантажте локальний файл Markdown у кодуванні UTF-8. Якщо у файлі є заголовки{' '}
+                          <code className="font-code text-[var(--gold-primary)]">
+                            ##{' '}
+                          </code>
+                          , ви зможете автоматично розділити текст на окремі розділи або імпортувати його як один розділ.
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1084,7 +1414,7 @@ export function AiAnalysisView({
                   className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] text-sm font-medium hover:brightness-105 transition-all shrink-0 whitespace-nowrap shadow-sm"
                 >
                   <FileUp className="w-4 h-4" />
-                  <span>Імпорт .md</span>
+                  <span>{isEn ? 'Import .md' : 'Імпорт .md'}</span>
                 </button>
               </div>
             </OrnateCard>
@@ -1103,6 +1433,7 @@ export function AiAnalysisView({
             worldSchema={worldSchema}
             onOpenChapter={onOpenChapter}
             onOpenEntity={onOpenEntity}
+            showTechnicalDetails={showTechnicalDetails}
           />
         )}
 

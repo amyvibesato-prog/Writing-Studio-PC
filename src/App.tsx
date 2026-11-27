@@ -16,6 +16,9 @@ import { WorldView } from './views/WorldView';
 import { RelationsView } from './views/RelationsView';
 import { AiAnalysisView } from './views/AiAnalysisView';
 import { SettingsView } from './views/SettingsView';
+import { I18nProvider } from './i18n/I18nContext';
+import { uk } from './i18n/uk';
+import { en } from './i18n/en';
 
 export default function App() {
   const store = useStudioStore();
@@ -118,16 +121,21 @@ export default function App() {
     store.setActiveScreen(screen);
   };
 
+  const currentLang = store.settings.language === 'en' ? 'en' : 'uk';
+  const loadingDict = currentLang === 'en' ? en : uk;
+
   if (!store.initialized) {
     return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-muted)] text-sm">
-        Завантаження локального сховища…
-      </div>
+      <I18nProvider language={currentLang}>
+        <div className="min-h-screen w-full flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-muted)] text-sm">
+          {loadingDict['app.loadingStorage']}
+        </div>
+      </I18nProvider>
     );
   }
 
   return (
-    <>
+    <I18nProvider language={currentLang}>
       <input
         ref={jsonFileInputRef}
         type="file"
@@ -295,6 +303,7 @@ export default function App() {
               activeEntityId={store.activeEntityId}
               saveStatus={store.saveStatus}
               theme={store.settings.theme}
+              showTechnicalDetails={Boolean(store.settings.showTechnicalDetails)}
               onToggleTheme={store.toggleTheme}
               onNavigate={handleNavigate}
               onSelectEntity={(id) => void store.selectWorldEntity(id)}
@@ -360,6 +369,7 @@ export default function App() {
               aiProposals={store.aiProposals}
               activeIssuedExport={store.activeIssuedExport}
               theme={store.settings.theme}
+              showTechnicalDetails={Boolean(store.settings.showTechnicalDetails)}
               onToggleTheme={store.toggleTheme}
               onNavigate={handleNavigate}
               onCreateExport={store.createAiExportPackage}
@@ -482,6 +492,6 @@ export default function App() {
       )}
 
       <ToastContainer toasts={store.toasts} onDismiss={store.dismissToast} />
-    </>
+    </I18nProvider>
   );
 }

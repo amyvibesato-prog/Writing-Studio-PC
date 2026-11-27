@@ -7,7 +7,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CHANGELOG_ACTOR_LABELS,
   type ChangelogActor,
   type ChangelogEntry,
   type ChapterMeta,
@@ -19,6 +18,12 @@ import { CustomSelect, type CustomSelectOption } from './CustomSelect';
 import { ProvenanceBadge } from './ProvenanceBadge';
 import { formatRelativeDateTimeUk, pluralizeUk } from '../utils/textMetrics';
 import { formatChangelogValue } from '../utils/provenanceUtils';
+import {
+  useI18n,
+  getChangelogActorLabel,
+  getChangelogTargetTypeLabel,
+  getLocalizedFieldLabel,
+} from '../i18n/I18nContext';
 
 interface ChangelogModalProps {
   open: boolean;
@@ -35,22 +40,8 @@ interface ChangelogModalProps {
   } | null;
   onRollback: (entryId: string) => Promise<boolean> | void;
   onClose: () => void;
+  showTechnicalDetails?: boolean;
 }
-
-const TARGET_FILTER_OPTIONS: CustomSelectOption[] = [
-  { value: 'ALL', label: 'Усі об’єкти' },
-  { value: 'entity', label: 'Сутності світу' },
-  { value: 'relation', label: "Зв'язки" },
-  { value: 'schema', label: 'Схема світу' },
-];
-
-const ACTOR_FILTER_OPTIONS: CustomSelectOption[] = [
-  { value: 'ALL', label: 'Усі джерела змін' },
-  { value: 'USER', label: CHANGELOG_ACTOR_LABELS.USER },
-  { value: 'ROLLBACK', label: CHANGELOG_ACTOR_LABELS.ROLLBACK },
-  { value: 'AI_IMPORT', label: CHANGELOG_ACTOR_LABELS.AI_IMPORT },
-  { value: 'SYSTEM', label: CHANGELOG_ACTOR_LABELS.SYSTEM },
-];
 
 export function ChangelogModal({
   open,
@@ -62,15 +53,39 @@ export function ChangelogModal({
   scopedTarget = null,
   onRollback,
   onClose,
+  showTechnicalDetails = false,
 }: ChangelogModalProps) {
+  const { lang } = useI18n();
+  const isEn = lang === 'en';
   const [searchQuery, setSearchQuery] = useState('');
   const [targetFilter, setTargetFilter] = useState<string>('ALL');
   const [actorFilter, setActorFilter] = useState<string>('ALL');
   const [confirmEntry, setConfirmEntry] = useState<ChangelogEntry | null>(null);
 
+  const targetFilterOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: 'ALL', label: isEn ? 'All objects' : 'Усі об’єкти' },
+      { value: 'entity', label: isEn ? 'World entities' : 'Сутності світу' },
+      { value: 'relation', label: isEn ? 'Relationships' : "Зв'язки" },
+      { value: 'schema', label: isEn ? 'World schema' : 'Схема світу' },
+    ],
+    [isEn]
+  );
+
+  const actorFilterOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: 'ALL', label: isEn ? 'All change sources' : 'Усі джерела змін' },
+      { value: 'USER', label: getChangelogActorLabel('USER', lang) },
+      { value: 'ROLLBACK', label: getChangelogActorLabel('ROLLBACK', lang) },
+      { value: 'AI_IMPORT', label: getChangelogActorLabel('AI_IMPORT', lang) },
+      { value: 'SYSTEM', label: getChangelogActorLabel('SYSTEM', lang) },
+    ],
+    [isEn, lang]
+  );
+
   const formatCtx = useMemo(
-    () => ({ schema, entities, chaptersMeta }),
-    [schema, entities, chaptersMeta]
+    () => ({ schema, entities, chaptersMeta, lang }),
+    [schema, entities, chaptersMeta, lang]
   );
 
   const scopedEntries = useMemo(() => {
@@ -106,10 +121,16 @@ export function ChangelogModal({
           entry.newValue,
           formatCtx
         );
+        const fieldLabel = getLocalizedFieldLabel(
+          entry.fieldKey,
+          entry.fieldLabel,
+          lang
+        );
         const haystack = [
           entry.targetLabel,
+          fieldLabel,
           entry.fieldLabel,
-          CHANGELOG_ACTOR_LABELS[entry.actor],
+          getChangelogActorLabel(entry.actor, lang),
           oldStr,
           newStr,
         ]
@@ -119,11 +140,17 @@ export function ChangelogModal({
       }
       return true;
     });
-  }, [scopedEntries, scopedTarget, targetFilter, actorFilter, searchQuery, formatCtx]);
+  }, [scopedEntries, scopedTarget, targetFilter, actorFilter, searchQuery, formatCtx, lang]);
 
   const modalTitle =
     title ??
-    (scopedTarget ? `Історія змін — ${scopedTarget.targetLabel}` : 'Журнал змін');
+    (scopedTarget
+      ? isEn
+        ? `Change History — ${scopedTarget.targetLabel}`
+        : `Історія змін — ${scopedTarget.targetLabel}`
+      : isEn
+        ? 'Changelog'
+        : 'Журнал змін');
 
   return (
     <>
@@ -137,14 +164,25 @@ export function ChangelogModal({
           {/* Subtitle & Count */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
             <span>
-              Локальний журнал змін полів (history/changelog.jsonl) · автоматично
-              фіксує збережені правки
+              {showTechnicalDetails
+                ? isEn
+                  ? 'Local field change log (history/changelog.jsonl) · automatically records saved edits'
+                  : 'Локальний журнал змін полів (history/changelog.jsonl) · автоматично фіксує збережені правки'
+                : isEn
+                  ? 'Field edit history · automatically records saved edits'
+                  : 'Історія редагувань полів · автоматично фіксує збережені правки'}
             </span>
             <span className="tabular-nums font-medium text-[var(--text-secondary)]">
               {filteredEntries.length}{' '}
-              {pluralizeUk(filteredEntries.length, 'запис', 'записи', 'записів')}
+              {isEn
+                ? filteredEntries.length === 1
+                  ? 'entry'
+                  : 'entries'
+                : pluralizeUk(filteredEntries.length, 'запис', 'записи', 'записів')}
               {filteredEntries.length !== scopedEntries.length
-                ? ` із ${scopedEntries.length}`
+                ? isEn
+                  ? ` of ${scopedEntries.length}`
+                  : ` із ${scopedEntries.length}`
                 : ''}
             </span>
           </div>
@@ -158,15 +196,19 @@ export function ChangelogModal({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Пошук за полем, назвою або текстом змін…"
-                  aria-label="Пошук у журналі змін"
+                  placeholder={
+                    isEn
+                      ? 'Search by field, name, or value…'
+                      : 'Пошук за полем, назвою або текстом змін…'
+                  }
+                  aria-label={isEn ? 'Search changelog' : 'Пошук у журналі змін'}
                   className="h-10 box-border w-full pl-9 pr-8 rounded-lg bg-[var(--bg-inset)] dark:bg-[#1A1510] border border-[var(--gold-border-soft)] hover:border-[var(--gold-border)] focus:border-[var(--gold-primary)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    aria-label="Очистити пошук"
+                    aria-label={isEn ? 'Clear search' : 'Очистити пошук'}
                     className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] absolute right-1 top-1/2 -translate-y-1/2"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -177,18 +219,22 @@ export function ChangelogModal({
               {!scopedTarget && (
                 <CustomSelect
                   value={targetFilter}
-                  options={TARGET_FILTER_OPTIONS}
+                  options={targetFilterOptions}
                   onChange={setTargetFilter}
-                  ariaLabel="Фільтр за типом об’єкта"
+                  ariaLabel={
+                    isEn ? 'Filter by object type' : 'Фільтр за типом об’єкта'
+                  }
                   className="w-[170px] shrink-0"
                 />
               )}
 
               <CustomSelect
                 value={actorFilter}
-                options={ACTOR_FILTER_OPTIONS}
+                options={actorFilterOptions}
                 onChange={setActorFilter}
-                ariaLabel="Фільтр за джерелом змін"
+                ariaLabel={
+                  isEn ? 'Filter by change source' : 'Фільтр за джерелом змін'
+                }
                 className="w-[175px] shrink-0"
               />
             </div>
@@ -200,16 +246,19 @@ export function ChangelogModal({
               <div className="py-10 px-6 rounded-lg bg-[var(--bg-inset)]/60 border border-[var(--gold-border-soft)] text-center">
                 <History className="w-8 h-8 text-[var(--gold-primary)]/70 mx-auto mb-2.5" />
                 <p className="text-sm font-medium text-[var(--text-primary)]">
-                  Змін ще не зафіксовано
+                  {isEn ? 'No changes recorded yet' : 'Змін ще не зафіксовано'}
                 </p>
                 <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md mx-auto leading-relaxed">
-                  Після збереження редагувань у картках сутностей, зв’язків або
-                  схемі світу тут з’являться записи формату «Було → Стало».
+                  {isEn
+                    ? 'After saving edits in entity cards, relationships, or the world schema, "Before → After" entries will appear here.'
+                    : 'Після збереження редагувань у картках сутностей, зв’язків або схемі світу тут з’являться записи формату «Було → Стало».'}
                 </p>
               </div>
             ) : filteredEntries.length === 0 ? (
               <div className="py-8 px-6 rounded-lg bg-[var(--bg-inset)]/60 border border-[var(--gold-border-soft)] text-center text-sm text-[var(--text-muted)]">
-                За поточними фільтрами записів не знайдено.
+                {isEn
+                  ? 'No entries match the current filters.'
+                  : 'За поточними фільтрами записів не знайдено.'}
               </div>
             ) : (
               filteredEntries.map((entry) => {
@@ -223,6 +272,11 @@ export function ChangelogModal({
                   entry.newValue,
                   formatCtx
                 );
+                const displayFieldLabel = getLocalizedFieldLabel(
+                  entry.fieldKey,
+                  entry.fieldLabel,
+                  lang
+                );
 
                 return (
                   <article
@@ -234,7 +288,7 @@ export function ChangelogModal({
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                           <span className="font-medium text-[var(--text-primary)]">
-                            {entry.fieldLabel}
+                            {displayFieldLabel}
                           </span>
                           {!scopedTarget && (
                             <>
@@ -246,13 +300,14 @@ export function ChangelogModal({
                               </span>
                               {entry.targetType === 'schema' ? (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] text-[11px] font-medium text-[var(--gold-primary)]">
-                                  Схема світу
+                                  {getChangelogTargetTypeLabel('schema', lang)}
                                 </span>
                               ) : (
                                 <span className="text-xs text-[var(--gold-primary)] truncate max-w-[260px]">
-                                  {entry.targetType === 'entity'
-                                    ? 'Сутність'
-                                    : "Зв'язок"}
+                                  {getChangelogTargetTypeLabel(
+                                    entry.targetType,
+                                    lang
+                                  )}
                                   : {entry.targetLabel}
                                 </span>
                               )}
@@ -261,12 +316,14 @@ export function ChangelogModal({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-                          <span>{formatRelativeDateTimeUk(entry.timestamp)}</span>
+                          <span>
+                            {formatRelativeDateTimeUk(entry.timestamp, lang)}
+                          </span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            Дія:{' '}
+                            {isEn ? 'Action:' : 'Дія:'}{' '}
                             <span className="text-[var(--text-secondary)]">
-                              {CHANGELOG_ACTOR_LABELS[entry.actor]}
+                              {getChangelogActorLabel(entry.actor, lang)}
                             </span>
                           </span>
                           {(entry.oldProvenance || entry.newProvenance) && (
@@ -290,7 +347,7 @@ export function ChangelogModal({
 
                       {entry.targetType === 'schema' ? (
                         <span className="inline-flex items-center px-2.5 py-1 rounded-md border border-[var(--gold-divider)]/80 bg-[var(--bg-surface)]/70 text-[11px] text-[var(--text-muted)] whitespace-nowrap shrink-0">
-                          Структурна зміна
+                          {isEn ? 'Structural change' : 'Структурна зміна'}
                         </span>
                       ) : (
                         <button
@@ -299,7 +356,7 @@ export function ChangelogModal({
                           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--gold-border-soft)] bg-[var(--bg-surface)] hover:border-[var(--gold-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0"
                         >
                           <RotateCcw className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
-                          <span>Відкотити поле</span>
+                          <span>{isEn ? 'Rollback field' : 'Відкотити поле'}</span>
                         </button>
                       )}
                     </div>
@@ -308,7 +365,7 @@ export function ChangelogModal({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                       <div className="p-2.5 rounded-md bg-[var(--bg-surface)]/80 border border-[var(--gold-divider)]/80 space-y-1">
                         <div className="text-[10px] font-medium text-[var(--text-muted)]">
-                          Було
+                          {isEn ? 'Before' : 'Було'}
                         </div>
                         <div className="text-[var(--text-secondary)] whitespace-pre-wrap break-words max-h-32 overflow-y-auto leading-relaxed">
                           {oldText}
@@ -317,7 +374,7 @@ export function ChangelogModal({
 
                       <div className="p-2.5 rounded-md bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] space-y-1">
                         <div className="text-[10px] font-medium text-[var(--gold-primary)]">
-                          Стало
+                          {isEn ? 'After' : 'Стало'}
                         </div>
                         <div className="text-[var(--text-primary)] whitespace-pre-wrap break-words max-h-32 overflow-y-auto leading-relaxed">
                           {newText}
@@ -334,13 +391,15 @@ export function ChangelogModal({
 
       <ConfirmModal
         open={Boolean(confirmEntry)}
-        title="Відкотити значення поля?"
+        title={isEn ? 'Rollback field value?' : 'Відкотити значення поля?'}
         description={
           confirmEntry
-            ? `Повернути поле «${confirmEntry.fieldLabel}» (${confirmEntry.targetLabel}) до попереднього значення? У журналі змін буде створено новий запис із позначкою «Відкат».`
+            ? isEn
+              ? `Restore field "${getLocalizedFieldLabel(confirmEntry.fieldKey, confirmEntry.fieldLabel, lang)}" (${confirmEntry.targetLabel}) to its previous value? A new entry marked "Rollback" will be recorded in the changelog.`
+              : `Повернути поле «${confirmEntry.fieldLabel}» (${confirmEntry.targetLabel}) до попереднього значення? У журналі змін буде створено новий запис із позначкою «Відкат».`
             : ''
         }
-        confirmLabel="Відкотити поле"
+        confirmLabel={isEn ? 'Rollback field' : 'Відкотити поле'}
         danger={false}
         onCancel={() => setConfirmEntry(null)}
         onConfirm={() => {

@@ -16,6 +16,8 @@ import {
   QuillIcon,
 } from './Icons';
 import { ProjectSwitcher } from './ProjectSwitcher';
+import { useI18n } from '../i18n/I18nContext';
+import type { TranslationKey } from '../i18n/uk';
 
 interface SidebarProps {
   activeScreen: ActiveScreen;
@@ -40,37 +42,47 @@ interface SidebarProps {
 
 interface NavItem {
   id: ActiveScreen;
-  label: string;
-  shortLabel: string;
+  labelKey: TranslationKey;
+  shortLabelKey: TranslationKey;
   icon: React.ComponentType<{ className?: string }>;
   count?: number;
 }
 
 const PRIMARY_NAV: NavItem[] = [
-  { id: 'dashboard', label: 'Огляд', shortLabel: 'Огляд', icon: OverviewIcon },
-  { id: 'manuscript', label: 'Рукопис', shortLabel: 'Рукопис', icon: QuillIcon },
-  { id: 'world', label: 'Світ', shortLabel: 'Світ', icon: ArmillaryGlobeIcon, count: 0 },
+  {
+    id: 'dashboard',
+    labelKey: 'nav.dashboard',
+    shortLabelKey: 'nav.dashboardShort',
+    icon: OverviewIcon,
+  },
+  {
+    id: 'manuscript',
+    labelKey: 'nav.manuscript',
+    shortLabelKey: 'nav.manuscriptShort',
+    icon: QuillIcon,
+  },
+  {
+    id: 'world',
+    labelKey: 'nav.world',
+    shortLabelKey: 'nav.worldShort',
+    icon: ArmillaryGlobeIcon,
+    count: 0,
+  },
   {
     id: 'relations',
-    label: "Зв'язки",
-    shortLabel: "Зв'язки",
+    labelKey: 'nav.relations',
+    shortLabelKey: 'nav.relationsShort',
     icon: InterlockingRingsIcon,
     count: 0,
   },
   {
     id: 'analysis',
-    label: 'Аналіз AI',
-    shortLabel: 'Аналіз',
+    labelKey: 'nav.analysis',
+    shortLabelKey: 'nav.analysisShort',
     icon: BrainIcon,
     count: 0,
   },
 ];
-
-function formatSaveStatusText(status: SaveStatus): string {
-  if (status === 'saving') return 'Збереження…';
-  if (status === 'error') return 'Помилка збереження';
-  return 'Збережено';
-}
 
 export function Sidebar({
   activeScreen,
@@ -92,12 +104,27 @@ export function Sidebar({
   onOpenGlobalSearch,
   globalSearchHotkeyLabel = 'Ctrl + K',
 }: SidebarProps) {
+  const { t } = useI18n();
   const isRail = compactRail || collapsed;
+
+  const localizedStorageLabel =
+    storageLabel === 'Локальна папка'
+      ? t('storage.localFolder')
+      : storageLabel === 'Сховище браузера'
+      ? t('storage.browserStorage')
+      : storageLabel;
+
+  const saveStatusText =
+    saveStatus === 'saving'
+      ? t('save.saving')
+      : saveStatus === 'error'
+      ? t('save.error')
+      : t('save.saved');
 
   if (isRail) {
     return (
       <aside
-        aria-label="Навігація"
+        aria-label={t('nav.ariaCollapsed')}
         className="w-[74px] shrink-0 h-full flex flex-col justify-between bg-[var(--bg-sidebar)] border-r border-[var(--gold-divider)] select-none"
       >
         <div className="flex flex-col items-center pt-3 gap-1">
@@ -105,8 +132,8 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapse}
-              title="Розгорнути бічну панель"
-              aria-label="Розгорнути бічну панель"
+              title={t('nav.expandSidebar')}
+              aria-label={t('nav.expandSidebar')}
               className="mb-1 p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <PanelLeftOpen className="w-4 h-4" />
@@ -116,12 +143,16 @@ export function Sidebar({
             <button
               type="button"
               onClick={onOpenGlobalSearch}
-              title={`Глобальний пошук по книзі (${globalSearchHotkeyLabel})`}
-              aria-label="Глобальний пошук по книзі"
+              title={t('nav.globalSearchTitle', {
+                hotkey: globalSearchHotkeyLabel,
+              })}
+              aria-label={t('nav.globalSearchAria')}
               className="w-full flex flex-col items-center justify-center gap-1 py-2 px-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <GlobalSearchIcon className="w-5 h-5 text-[var(--gold-primary)]/85" />
-              <span className="truncate max-w-[66px] leading-tight">Пошук</span>
+              <span className="truncate max-w-[66px] leading-tight">
+                {t('nav.globalSearchShort')}
+              </span>
             </button>
           )}
           {PRIMARY_NAV.map((item) => {
@@ -132,7 +163,7 @@ export function Sidebar({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                title={item.label}
+                title={t(item.labelKey)}
                 aria-current={active ? 'page' : undefined}
                 className={`relative w-full flex flex-col items-center justify-center gap-1 py-2.5 px-1 text-[11px] transition-colors ${
                   active
@@ -148,11 +179,13 @@ export function Sidebar({
                 )}
                 <Icon
                   className={`w-5 h-5 ${
-                    active ? 'text-[var(--gold-primary)]' : 'text-[var(--gold-primary)]/80'
+                    active
+                      ? 'text-[var(--gold-primary)]'
+                      : 'text-[var(--gold-primary)]/80'
                   }`}
                 />
                 <span className="truncate max-w-[66px] leading-tight">
-                  {item.shortLabel}
+                  {t(item.shortLabelKey)}
                 </span>
               </button>
             );
@@ -163,20 +196,20 @@ export function Sidebar({
           <button
             type="button"
             onClick={openMonobankSupportJar}
-            title="Підтримати автора"
-            aria-label="Підтримати автора"
+            title={t('nav.supportAuthor')}
+            aria-label={t('nav.supportAuthor')}
             className="w-full flex flex-col items-center justify-center gap-1 py-2 px-0.5 text-[10px] tracking-[-0.02em] text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
           >
             <Heart className="w-4 h-4 text-[var(--gold-primary)]/80" />
             <span className="max-w-[70px] whitespace-nowrap truncate leading-tight">
-              Підтримати
+              {t('nav.supportShort')}
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('settings')}
-            title="Налаштування"
+            title={t('nav.settings')}
             aria-current={activeScreen === 'settings' ? 'page' : undefined}
             className={`relative w-full flex flex-col items-center justify-center gap-1 py-2.5 px-1 text-[11px] transition-colors ${
               activeScreen === 'settings'
@@ -191,7 +224,9 @@ export function Sidebar({
               />
             )}
             <GearIcon className="w-5 h-5 text-[var(--gold-primary)]/85" />
-            <span className="truncate max-w-[68px] leading-tight">Налашт.</span>
+            <span className="truncate max-w-[68px] leading-tight">
+              {t('nav.settingsShort')}
+            </span>
           </button>
         </div>
       </aside>
@@ -200,7 +235,7 @@ export function Sidebar({
 
   return (
     <aside
-      aria-label="Головна навігація"
+      aria-label={t('nav.ariaPrimary')}
       className="w-[260px] shrink-0 h-full flex flex-col justify-between bg-[var(--bg-sidebar)] border-r border-[var(--gold-divider)] select-none"
     >
       <div>
@@ -210,14 +245,14 @@ export function Sidebar({
             <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
               <QuillIcon className="w-4 h-4 text-[var(--gold-primary)]" />
               <span className="font-medium tracking-wide text-[var(--text-secondary)]">
-                Writing Studio PC
+                {t('app.title')}
               </span>
             </div>
             <button
               type="button"
               onClick={onToggleCollapse}
-              title="Згорнути бічну панель"
-              aria-label="Згорнути бічну панель"
+              title={t('nav.collapseSidebar')}
+              aria-label={t('nav.collapseSidebar')}
               className="p-2 rounded-md text-[var(--text-muted)] hover:text-[var(--gold-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <PanelLeftClose className="w-4 h-4" />
@@ -231,7 +266,7 @@ export function Sidebar({
                 className="font-display text-xl font-semibold leading-snug text-[var(--text-primary)] line-clamp-2"
                 title={activeProject?.title}
               >
-                {activeProject?.title ?? 'Без проєкту'}
+                {activeProject?.title ?? t('nav.noProject')}
               </div>
               <ProjectSwitcher
                 projects={projects}
@@ -251,12 +286,14 @@ export function Sidebar({
             <button
               type="button"
               onClick={onOpenGlobalSearch}
-              title={`Глобальний пошук по книзі (${globalSearchHotkeyLabel})`}
+              title={t('nav.globalSearchTitle', {
+                hotkey: globalSearchHotkeyLabel,
+              })}
               className="w-full mb-2 flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-primary)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             >
               <span className="inline-flex items-center gap-2 min-w-0 truncate">
                 <GlobalSearchIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
-                <span className="truncate">Глобальний пошук…</span>
+                <span className="truncate">{t('nav.globalSearch')}</span>
               </span>
               <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] font-code text-[10px] text-[var(--text-muted)] shrink-0">
                 {globalSearchHotkeyLabel.replace(/\s+/g, '')}
@@ -296,7 +333,7 @@ export function Sidebar({
                 )}
                 <Icon className="w-[19px] h-[19px] shrink-0 text-[var(--gold-primary)]" />
                 <span className="font-display text-[17px] font-medium tracking-wide truncate">
-                  {item.label}
+                  {t(item.labelKey)}
                 </span>
                 {typeof displayCount === 'number' && (
                   <span className="text-xs text-[var(--text-muted)] tabular-nums ml-auto">
@@ -327,7 +364,7 @@ export function Sidebar({
             )}
             <GearIcon className="w-[19px] h-[19px] shrink-0 text-[var(--gold-primary)]" />
             <span className="font-display text-[17px] font-medium tracking-wide truncate">
-              Налаштування
+              {t('nav.settings')}
             </span>
           </button>
         </nav>
@@ -338,20 +375,20 @@ export function Sidebar({
         <button
           type="button"
           onClick={openMonobankSupportJar}
-          title="Підтримати розвиток проєкту (Моно-банка)"
+          title={t('nav.supportTooltip')}
           className="w-full inline-flex items-center justify-center gap-1.5 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--gold-primary)] transition-colors"
         >
           <Heart className="w-3.5 h-3.5 text-[var(--gold-primary)] shrink-0" />
-          <span>Підтримати автора</span>
+          <span>{t('nav.supportAuthor')}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('settings')}
-          title="Налаштування локального сховища"
+          title={t('nav.storageTooltip')}
           className="w-full px-3 py-2 rounded-full bg-[var(--bg-surface)] border border-[var(--gold-border-soft)] hover:border-[var(--gold-border)] text-center text-xs text-[var(--text-secondary)] transition-colors truncate"
         >
-          <span>{storageLabel}</span>
+          <span>{localizedStorageLabel}</span>
           <span className="mx-1.5 text-[var(--gold-primary)]" aria-hidden="true">
             •
           </span>
@@ -362,7 +399,7 @@ export function Sidebar({
                 : 'text-[var(--text-primary)]'
             }
           >
-            {formatSaveStatusText(saveStatus)}
+            {saveStatusText}
           </span>
         </button>
       </div>

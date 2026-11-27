@@ -44,8 +44,13 @@ export function computeTextMetrics(text: string): TextMetrics {
   };
 }
 
-export function formatNumberUk(value: number): string {
-  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+export function formatNumberUk(
+  value: number,
+  lang: InterfaceLanguage = 'uk'
+): string {
+  return value
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, lang === 'en' ? ',' : ' ');
 }
 
 export function pluralizeUk(
@@ -62,22 +67,34 @@ export function pluralizeUk(
   return many;
 }
 
-export function formatReadingTimeUk(minutes: number, words: number): string {
-  if (words === 0) return '0 хв читання';
-  if (words < 120) return '< 1 хв читання';
-  return `~${minutes} хв читання`;
+import type { InterfaceLanguage } from '../types/models';
+
+export function formatReadingTimeUk(
+  minutes: number,
+  words: number,
+  lang: InterfaceLanguage = 'uk'
+): string {
+  if (words === 0) return lang === 'en' ? '0 min read' : '0 хв читання';
+  if (words < 120) return lang === 'en' ? '< 1 min read' : '< 1 хв читання';
+  return lang === 'en' ? `~${minutes} min read` : `~${minutes} хв читання`;
 }
 
-export function formatTimeShortUk(iso: string): string {
+export function formatTimeShortUk(
+  iso: string,
+  lang: InterfaceLanguage = 'uk'
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleTimeString('uk-UA', {
+  return date.toLocaleTimeString(lang === 'en' ? 'en-US' : 'uk-UA', {
     hour: '2-digit',
     minute: '2-digit',
   });
 }
 
-export function formatDateShortUk(iso: string): string {
+export function formatDateShortUk(
+  iso: string,
+  lang: InterfaceLanguage = 'uk'
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
   const dd = String(date.getDate()).padStart(2, '0');
@@ -86,19 +103,22 @@ export function formatDateShortUk(iso: string): string {
   return `${dd}.${mm}.${yyyy}`;
 }
 
-export function formatRelativeDateTimeUk(iso: string): string {
+export function formatRelativeDateTimeUk(
+  iso: string,
+  lang: InterfaceLanguage = 'uk'
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
 
   const now = new Date();
-  const timeStr = formatTimeShortUk(iso);
+  const timeStr = formatTimeShortUk(iso, lang);
 
   const isSameDay =
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
   if (isSameDay) {
-    return `сьогодні, ${timeStr}`;
+    return lang === 'en' ? `today, ${timeStr}` : `сьогодні, ${timeStr}`;
   }
 
   const yesterday = new Date(now);
@@ -108,10 +128,10 @@ export function formatRelativeDateTimeUk(iso: string): string {
     date.getMonth() === yesterday.getMonth() &&
     date.getDate() === yesterday.getDate();
   if (isYesterday) {
-    return `вчора, ${timeStr}`;
+    return lang === 'en' ? `yesterday, ${timeStr}` : `вчора, ${timeStr}`;
   }
 
-  return `${formatDateShortUk(iso)}, ${timeStr}`;
+  return `${formatDateShortUk(iso, lang)}, ${timeStr}`;
 }
 
 export function extractSubheadings(markdown: string): SubheadingItem[] {

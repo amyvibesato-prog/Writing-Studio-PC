@@ -9,6 +9,7 @@ import {
   type ParsedMdChapter,
   type ParsedMdImport,
 } from '../utils/textMetrics';
+import { useI18n } from '../i18n/I18nContext';
 
 interface ModalShellProps {
   open: boolean;
@@ -25,6 +26,8 @@ export function ModalShell({
   children,
   maxWidthClass = 'max-w-lg',
 }: ModalShellProps) {
+  const { t } = useI18n();
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -58,7 +61,7 @@ export function ModalShell({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрити вікно"
+              aria-label={t('modal.closeAria')}
               className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
             >
               <X className="w-4 h-4" />
@@ -85,11 +88,14 @@ export function ConfirmModal({
   open,
   title,
   description,
-  confirmLabel = 'Видалити',
+  confirmLabel,
   danger = true,
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  const { t } = useI18n();
+  const resolvedConfirmLabel = confirmLabel ?? t('modal.delete');
+
   return (
     <ModalShell open={open} title={title} onClose={onCancel} maxWidthClass="max-w-md">
       <div className="text-sm leading-relaxed text-[var(--text-secondary)] mb-6 whitespace-pre-line">
@@ -101,7 +107,7 @@ export function ConfirmModal({
           onClick={onCancel}
           className="px-4 py-2 text-sm rounded-md border border-[var(--gold-border-soft)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors whitespace-nowrap"
         >
-          Скасувати
+          {t('modal.cancel')}
         </button>
         <button
           type="button"
@@ -112,7 +118,7 @@ export function ConfirmModal({
               : 'bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)]'
           }`}
         >
-          {confirmLabel}
+          {resolvedConfirmLabel}
         </button>
       </div>
     </ModalShell>
@@ -136,10 +142,12 @@ export function InputModal({
   label,
   initialValue = '',
   placeholder = '',
-  submitLabel = 'Зберегти',
+  submitLabel,
   onSubmit,
   onClose,
 }: InputModalProps) {
+  const { t } = useI18n();
+  const resolvedSubmitLabel = submitLabel ?? t('modal.save');
   const [value, setValue] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -182,14 +190,14 @@ export function InputModal({
             onClick={onClose}
             className="px-4 py-2 text-sm rounded-md border border-[var(--gold-border-soft)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors whitespace-nowrap"
           >
-            Скасувати
+            {t('modal.cancel')}
           </button>
           <button
             type="submit"
             disabled={!value.trim()}
             className="px-5 py-2 text-sm font-medium rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] disabled:opacity-45 transition-opacity whitespace-nowrap"
           >
-            {submitLabel}
+            {resolvedSubmitLabel}
           </button>
         </div>
       </form>
@@ -208,6 +216,7 @@ export function CreateProjectModal({
   onClose,
   onCreate,
 }: CreateProjectModalProps) {
+  const { t } = useI18n();
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [description, setDescription] = useState('');
@@ -233,11 +242,11 @@ export function CreateProjectModal({
   };
 
   return (
-    <ModalShell open={open} title="Створити нову книгу" onClose={onClose}>
+    <ModalShell open={open} title={t('modal.createBookTitle')} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-            Назва книги *
+            {t('modal.bookTitleLabel')}
           </label>
           <input
             ref={titleRef}
@@ -245,31 +254,31 @@ export function CreateProjectModal({
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Введіть назву вашого твору"
+            placeholder={t('modal.bookTitlePlaceholder')}
             className="w-full px-3.5 py-2.5 text-sm rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--gold-primary)]"
           />
         </div>
         <div>
           <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-            Автор (необов’язково)
+            {t('modal.bookAuthorLabel')}
           </label>
           <input
             type="text"
             value={author}
             onChange={(e) => setAuthor(e.target.value)}
-            placeholder="Ім’я або псевдонім"
+            placeholder={t('modal.bookAuthorPlaceholder')}
             className="w-full px-3.5 py-2.5 text-sm rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--gold-primary)]"
           />
         </div>
         <div>
           <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-            Короткий опис (необов’язково)
+            {t('modal.bookDescLabel')}
           </label>
           <textarea
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Жанр, ідея або робоча примітка до книги"
+            placeholder={t('modal.bookDescPlaceholder')}
             className="w-full px-3.5 py-2.5 text-sm rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--gold-primary)] resize-none"
           />
         </div>
@@ -279,14 +288,14 @@ export function CreateProjectModal({
             onClick={onClose}
             className="px-4 py-2 text-sm rounded-md border border-[var(--gold-border-soft)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors whitespace-nowrap"
           >
-            Скасувати
+            {t('modal.cancel')}
           </button>
           <button
             type="submit"
             disabled={!title.trim()}
             className="px-5 py-2 text-sm font-medium rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] disabled:opacity-45 transition-opacity whitespace-nowrap"
           >
-            Створити книгу
+            {t('modal.createBookSubmit')}
           </button>
         </div>
       </form>
@@ -311,6 +320,7 @@ export function MoveChapterModal({
   onMove,
   onClose,
 }: MoveChapterModalProps) {
+  const { t } = useI18n();
   const [selectedPartId, setSelectedPartId] = useState(currentPartId);
 
   useEffect(() => {
@@ -320,12 +330,16 @@ export function MoveChapterModal({
   return (
     <ModalShell
       open={open}
-      title="Перемістити розділ"
+      title={t('modal.moveChapterTitle')}
       onClose={onClose}
       maxWidthClass="max-w-md"
     >
       <p className="text-sm text-[var(--text-secondary)] mb-4">
-        Оберіть частину для розділу <span className="text-[var(--text-primary)] font-medium">«{chapterTitle}»</span>:
+        {t('modal.moveChapterPromptPrefix')}{' '}
+        <span className="text-[var(--text-primary)] font-medium">
+          «{chapterTitle}»
+        </span>
+        :
       </p>
       <div className="space-y-2 mb-6 max-h-60 overflow-y-auto">
         {parts.map((part) => (
@@ -355,7 +369,7 @@ export function MoveChapterModal({
           onClick={onClose}
           className="px-4 py-2 text-sm rounded-md border border-[var(--gold-border-soft)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
         >
-          Скасувати
+          {t('modal.cancel')}
         </button>
         <button
           type="button"
@@ -363,7 +377,7 @@ export function MoveChapterModal({
           onClick={() => onMove(selectedPartId)}
           className="px-5 py-2 text-sm font-medium rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] disabled:opacity-45 transition-opacity"
         >
-          Перемістити
+          {t('modal.moveChapterSubmit')}
         </button>
       </div>
     </ModalShell>
@@ -390,6 +404,7 @@ export function MdImportModal({
   onClose,
   onImport,
 }: MdImportModalProps) {
+  const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState('');
   const [parsed, setParsed] = useState<ParsedMdImport | null>(null);
@@ -415,14 +430,14 @@ export function MdImportModal({
     setError(null);
 
     if (!/\.(md|markdown|txt)$/i.test(file.name)) {
-      setError('Будь ласка, оберіть файл у форматі .md, .markdown або .txt.');
+      setError(t('modal.mdImportErrExt'));
       return;
     }
 
     try {
       const text = await file.text();
       if (!text.trim()) {
-        setError('Обраний файл порожній.');
+        setError(t('modal.mdImportErrEmpty'));
         return;
       }
       const result = parseMarkdownImport(text, file.name);
@@ -431,11 +446,12 @@ export function MdImportModal({
       setSplitMode(result.hasH2Headings ? 'split' : 'single');
       if (createNewBookMode) {
         setNewBookTitle(
-          file.name.replace(/\.(md|markdown|txt)$/i, '').trim() || 'Нова книга'
+          file.name.replace(/\.(md|markdown|txt)$/i, '').trim() ||
+            t('modal.mdImportFallbackNewBook')
         );
       }
     } catch {
-      setError('Не вдалося прочитати файл. Перевірте кодування UTF-8.');
+      setError(t('modal.mdImportErrRead'));
     }
   };
 
@@ -461,7 +477,11 @@ export function MdImportModal({
   return (
     <ModalShell
       open={open}
-      title={createNewBookMode ? 'Імпорт рукопису (.md)' : 'Імпорт .md у рукопис'}
+      title={
+        createNewBookMode
+          ? t('modal.mdImportNewBookTitle')
+          : t('modal.mdImportIntoBookTitle')
+      }
       onClose={onClose}
       maxWidthClass="max-w-xl"
     >
@@ -486,17 +506,17 @@ export function MdImportModal({
                   {fileName}
                 </span>
                 <span className="text-xs text-[var(--text-muted)]">
-                  Натисніть, щоб обрати інший файл .md
+                  {t('modal.mdImportChangeFile')}
                 </span>
               </>
             ) : (
               <>
                 <Upload className="w-6 h-6 text-[var(--gold-primary)]" />
                 <span className="text-sm font-medium text-[var(--text-primary)]">
-                  Оберіть файл рукопису (.md)
+                  {t('modal.mdImportPickFile')}
                 </span>
                 <span className="text-xs text-[var(--text-muted)]">
-                  Підтримується повне кодування UTF-8 та автоматичний поділ за заголовками ##
+                  {t('modal.mdImportPickHint')}
                 </span>
               </>
             )}
@@ -514,7 +534,7 @@ export function MdImportModal({
             {createNewBookMode && (
               <div>
                 <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-                  Назва нової книги *
+                  {t('modal.mdImportNewBookTitleLabel')}
                 </label>
                 <input
                   type="text"
@@ -529,7 +549,8 @@ export function MdImportModal({
             {parsed.hasH2Headings ? (
               <div className="space-y-2">
                 <div className="text-xs font-medium text-[var(--text-muted)]">
-                  У файлі знайдено заголовки <code className="font-code text-[var(--gold-primary)]">## </code>:
+                  {t('modal.mdImportFoundH2Prefix')}{' '}
+                  <code className="font-code text-[var(--gold-primary)]">## </code>:
                 </div>
                 <label
                   className={`flex items-start gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
@@ -547,11 +568,18 @@ export function MdImportModal({
                   />
                   <div>
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      Розділити автоматично за заголовками ## ({parsed.splitChapters.length}{' '}
-                      {pluralizeUk(parsed.splitChapters.length, 'розділ', 'розділи', 'розділів')})
+                      {t('modal.mdImportSplitAuto', {
+                        count: parsed.splitChapters.length,
+                        unit: pluralizeUk(
+                          parsed.splitChapters.length,
+                          t('unit.chapter.one'),
+                          t('unit.chapter.few'),
+                          t('unit.chapter.many')
+                        ),
+                      })}
                     </div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                      Кожен заголовок другого рівня стане окремим розділом рукопису
+                      {t('modal.mdImportSplitAutoHint')}
                     </div>
                   </div>
                 </label>
@@ -572,17 +600,25 @@ export function MdImportModal({
                   />
                   <div>
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      Імпортувати як один розділ
+                      {t('modal.mdImportSingle')}
                     </div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                      Увесь вміст файлу буде збережено в одному розділі «{parsed.singleChapter.title}»
+                      {t('modal.mdImportSingleHint', {
+                        title: parsed.singleChapter.title,
+                      })}
                     </div>
                   </div>
                 </label>
               </div>
             ) : (
               <div className="px-3.5 py-2.5 rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] text-xs text-[var(--text-secondary)]">
-                Заголовків <code className="font-code text-[var(--gold-primary)]">## </code> не знайдено. Файл буде імпортовано як один розділ: <strong className="text-[var(--text-primary)]">{parsed.singleChapter.title}</strong>.
+                {t('modal.mdImportNoH2Prefix')}{' '}
+                <code className="font-code text-[var(--gold-primary)]">## </code>{' '}
+                {t('modal.mdImportNoH2Mid')}{' '}
+                <strong className="text-[var(--text-primary)]">
+                  {parsed.singleChapter.title}
+                </strong>
+                .
               </div>
             )}
 
@@ -592,18 +628,18 @@ export function MdImportModal({
                   htmlFor="md-import-target-part"
                   className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
                 >
-                  Куди додати імпортовані розділи
+                  {t('modal.mdImportTargetPartLabel')}
                 </label>
                 <CustomSelect
                   id="md-import-target-part"
                   value={targetPartId}
-                  ariaLabel="Куди додати імпортовані розділи"
+                  ariaLabel={t('modal.mdImportTargetPartLabel')}
                   options={[
                     ...parts.map((part) => ({
                       value: part.id,
                       label: part.title,
                     })),
-                    { value: 'new', label: '+ Створити нову частину' },
+                    { value: 'new', label: t('modal.mdImportCreateNewPart') },
                   ]}
                   onChange={setTargetPartId}
                 />
@@ -613,7 +649,7 @@ export function MdImportModal({
             {selectedChapters.length > 1 && (
               <div className="max-h-36 overflow-y-auto rounded-md bg-[var(--bg-inset)] border border-[var(--gold-border-soft)] p-3">
                 <div className="text-xs text-[var(--text-muted)] mb-1.5">
-                  Попередній перегляд розділів:
+                  {t('modal.mdImportPreviewChapters')}
                 </div>
                 <ol className="space-y-1 text-xs text-[var(--text-secondary)] list-decimal list-inside">
                   {selectedChapters.map((ch, idx) => (
@@ -633,14 +669,14 @@ export function MdImportModal({
             onClick={onClose}
             className="px-4 py-2 text-sm rounded-md border border-[var(--gold-border-soft)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors whitespace-nowrap"
           >
-            Скасувати
+            {t('modal.cancel')}
           </button>
           <button
             type="submit"
             disabled={!parsed || (createNewBookMode && !newBookTitle.trim())}
             className="px-5 py-2 text-sm font-medium rounded-md bg-gradient-to-b from-[var(--cta-bg-from)] to-[var(--cta-bg-to)] text-[var(--cta-text)] disabled:opacity-45 transition-opacity whitespace-nowrap"
           >
-            Імпортувати
+            {t('modal.mdImportSubmit')}
           </button>
         </div>
       </form>

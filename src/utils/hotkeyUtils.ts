@@ -225,6 +225,7 @@ export function normalizeEditorSettings(raw: unknown): EditorSettings {
   const obj =
     raw && typeof raw === 'object' ? (raw as Partial<EditorSettings>) : {};
 
+  const language = obj.language === 'en' ? 'en' : 'uk';
   const theme = obj.theme === 'light' ? 'light' : 'dark';
   const fontFamily: EditorFontFamily =
     obj.fontFamily === 'sans' || obj.fontFamily === 'mono'
@@ -249,6 +250,7 @@ export function normalizeEditorSettings(raw: unknown): EditorSettings {
   }
 
   return {
+    language,
     theme,
     fontFamily,
     fontSize: Math.round(
@@ -276,5 +278,6 @@ export function normalizeEditorSettings(raw: unknown): EditorSettings {
       typeof obj.backupFolderPath === 'string' && obj.backupFolderPath.trim()
         ? obj.backupFolderPath.trim()
         : null,
+    showTechnicalDetails: obj.showTechnicalDetails === true,
   };
 }
